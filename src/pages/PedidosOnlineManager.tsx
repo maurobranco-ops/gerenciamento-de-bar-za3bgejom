@@ -9,6 +9,7 @@ import {
   Share2,
   Sparkles,
   Download,
+  RefreshCw,
 } from 'lucide-react'
 import { useBar } from '@/context/BarContext'
 import { useAuth } from '@/hooks/use-auth'
@@ -27,10 +28,49 @@ const escapeHtmlText = (value: string): string =>
     .replace(/'/g, '&#39;')
 
 export default function PedidosOnlineManager() {
-  const { mesas, settings } = useBar()
+  const { mesas, settings, reloadAllData } = useBar()
   const { estabelecimentoAtivo } = useAuth()
   const { toast } = useToast()
   const [copiedMesa, setCopiedMesa] = useState<number | null>(null)
+
+  // Renovação de QR Codes: revalida as mesas no Supabase SEMPRE no contexto do
+  // estabelecimentoAtivo da sessão logada (nunca do TenantStorage) e força a
+  // remontagem dos QRs exibidos. A URL do QR é derivada de mesa + tenant, não
+  // há código persistido: renovar = recarregar a lista e regenerar as imagens.
+  const [renovando, setRenovando] = useState(false)
+  const [qrVersao, setQrVersao] = useState(0)
+
+  const renovarQRCodes = async (numeroMesa?: number) => {
+    if (!estabelecimentoAtivo?.id) {
+      toast({
+        variant: 'destructive',
+        title: 'Estabelecimento ativo não identificado',
+        description: 'Faça login novamente para renovar os QR Codes com o estabelecimento correto.',
+      })
+      return
+    }
+    setRenovando(true)
+    try {
+      await reloadAllData()
+      setQrVersao((v) => v + 1)
+      toast({
+        title:
+          numeroMesa != null
+            ? `QR Code da Mesa ${numeroMesa} renovado`
+            : 'QR Codes renovados com sucesso',
+        description: `Todas as placas apontam para /pedido?t=${estabelecimentoAtivo.id}&mesa=X.`,
+      })
+    } catch (err: any) {
+      console.error('Erro ao renovar QR Codes:', err)
+      toast({
+        variant: 'destructive',
+        title: 'Erro ao renovar QR Codes',
+        description: err?.message || 'Não foi possível recarregar as mesas do estabelecimento.',
+      })
+    } finally {
+      setRenovando(false)
+    }
+  }
 
   // Base pública de produção do app (URL de preview pública especificada pelo usuário) ou fallback dinâmico para window.location.origin
   const publicBaseUrl =
@@ -206,8 +246,21 @@ export default function PedidosOnlineManager() {
 
           <Button
             size="sm"
-            onClick={handlePrintAll}
+            onClick={() => renovarQRCodes()}
+            disabled={renovando}
             className="bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-xs shadow-md shadow-amber-950/40"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 mr-1.5 ${renovando ? 'animate-spin motion-reduce:animate-none' : ''}`}
+            />
+            {renovando ? 'Renovando...' : 'Renovar QR Codes'}
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handlePrintAll}
+            className="bg-[#1C1917] hover:bg-[#44403C] border-[#44403C] text-stone-200 text-xs font-semibold"
           >
             <Printer className="w-3.5 h-3.5 mr-1.5" />
             Imprimir Todas as Mesas
@@ -223,7 +276,7 @@ export default function PedidosOnlineManager() {
 
           return (
             <div
-              key={mesa.id}
+              key={`${mesa.id}-${qrVersao}`}
               className="p-5 rounded-2xl bg-[#292524] border border-[#44403C] hover:border-amber-500/50 transition-all flex flex-col justify-between items-center text-center space-y-4 shadow-sm group"
             >
               {/* Header da mesa */}
@@ -244,9 +297,9 @@ export default function PedidosOnlineManager() {
                 </Badge>
               </div>
 
-              {/* QR Code Real e Escaneável */}
+              {/* QR Code Real e Escaneável — remontado quando os QRs são renovados */}
               <div className="p-3 bg-white rounded-2xl shadow-inner border border-stone-200 flex items-center justify-center">
-                <QRCodeSVG value={mesaUrl} size={160} />
+                <QRCodeSVG key={`qr-${mesa.id}-${qrVersao}`} value={mesaUrl} size={160} />
               </div>
 
               {/* Link e info */}
@@ -260,7 +313,21 @@ export default function PedidosOnlineManager() {
               </div>
 
               {/* Ações */}
-              <div className="w-full grid grid-cols-3 gap-1.5 pt-2 border-t border-[#44403C]/60">
+              <div className="w-full grid grid-cols-4 gap-1.5 pt-2 border-t border-[#44403C]/60">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => renovarQRCodes(mesa.numero)}
+                  disabled={renovando}
+                  className="bg-[#1C1917] hover:bg-[#44403C] border-[#44403C] text-stone-300 text-[11px] h-8 px-2 flex items-center justify-center"
+                  title={`Renovar QR Code da Mesa ${mesa.numero}`}
+                  aria-label={`Renovar QR Code da Mesa ${mesa.numero}`}
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${renovando ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                  />
+                </Button>
+
                 <Button
                   size="sm"
                   variant="outline"

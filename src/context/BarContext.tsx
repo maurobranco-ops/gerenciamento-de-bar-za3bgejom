@@ -516,10 +516,12 @@ export const BarProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
       return true
     } catch (err: any) {
+      // Mensagem CLARA do motivo do bloqueio — nunca falha silenciosa.
       toast({
         variant: 'destructive',
-        title: 'Erro ao remover mesa',
-        description: err.message || 'Falha na exclusão da mesa.',
+        title: 'Não foi possível excluir a mesa',
+        description:
+          err?.message || `Falha na exclusão da Mesa ${numero}. Tente novamente em instantes.`,
       })
       return false
     }

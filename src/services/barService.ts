@@ -138,9 +138,44 @@ export const BarService = {
   },
 
   async deleteMesa(id: string, numero: number): Promise<void> {
-    // Primeiro remove a comanda se estiver Livre
-    await db.from('comandas').delete().eq('mesa_numero', numero).eq('status', 'Livre')
+    // 1. Comandas Livres sem consumo podem ser removidas junto (vínculo é
+    //    FK RESTRICT: comanda viva trava a exclusão da mesa no banco).
+    const { error: errComandaLivre } = await db
+      .from('comandas')
+      .delete()
+      .eq('mesa_numero', numero)
+      .eq('status', 'Livre')
 
+    if (errComandaLivre) {
+      console.warn('Falha ao limpar comanda Livre antes de excluir mesa:', errComandaLivre)
+    }
+
+    // 2. Comandas Fechadas com histórico (itens/fiscal/caixa) NÃO são tocadas:
+    //    a exclusão é BLOQUEADA com mensagem clara — histórico financeiro/fiscal
+    //    não pode ser perdido.
+    const { data: fechadas, error: errFechadas } = await db
+      .from('comandas')
+      .select('id, status, total')
+      .eq('mesa_numero', numero)
+      .in('status', ['Ocupada', 'Aguardando Pagamento', 'Fechada'])
+
+    if (errFechadas) {
+      console.error('Erro ao verificar vínculos da mesa:', errFechadas)
+      throw errFechadas
+    }
+
+    if (fechadas && fechadas.length > 0) {
+      const detalhe = fechadas
+        .map((c: any) => `comanda ${c.id} (${c.status})`)
+        .slice(0, 3)
+        .join(', ')
+      throw new Error(
+        `Mesa ${numero} possui comandas/histórico vinculados: ${detalhe}. ` +
+          `Histórico fiscal e financeiro não pode ser apagado — renomeie a mesa em vez de excluí-la.`,
+      )
+    }
+
+    // 3. Exclui a mesa de fato
     const { error } = await db.from('mesas').delete().eq('id', id)
 
     if (error) {

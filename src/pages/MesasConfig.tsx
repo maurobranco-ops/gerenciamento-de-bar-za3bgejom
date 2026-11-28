@@ -80,7 +80,18 @@ export default function MesasConfig() {
   const tableRows = mesas.map((m) => {
     const cmd = comandas.find((c) => c.tableNumber === m.numero)
     const status: TableStatus = cmd ? cmd.status : m.status
-    const isFree = status === 'Livre' && (!cmd || cmd.items.length === 0)
+    // Excluível = sem consumo aberto E sem histórico bloqueante (comanda
+    // Fechada/Ocupada/Aguardando Pagamento ainda vinculada no banco).
+    // 'Fechada' com 0 itens era tratada como bloqueada — mas a comanda Livre
+    // é removida junto na exclusão; liberar também.
+    const cmdBloqueante = comandas.some(
+      (c) =>
+        c.tableNumber === m.numero &&
+        (c.status === 'Ocupada' ||
+          c.status === 'Aguardando Pagamento' ||
+          (c.status === 'Fechada' && c.items.length > 0)),
+    )
+    const isFree = !cmdBloqueante && (!cmd || cmd.items.length === 0)
     return {
       ...m,
       currentStatus: status,
@@ -367,7 +378,7 @@ export default function MesasConfig() {
                           title={
                             mesa.isFree
                               ? 'Excluir mesa'
-                              : 'Não é possível excluir mesa ocupada ou com consumo'
+                              : 'Mesa possui comanda/histórico vinculado — finalize a conta antes de excluir'
                           }
                         >
                           <Trash2 className="w-3.5 h-3.5 mr-1" />
