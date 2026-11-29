@@ -473,6 +473,7 @@ export const BarService = {
     clienteNome: string,
   ): Promise<{
     sucesso: boolean
+    codigo?: string
     comanda_id?: string
     mesa_numero?: number
     cliente_nome?: string
@@ -1069,7 +1070,7 @@ export const BarService = {
     mesaNumero: number
     clienteNome: string
     itens: Array<{ produto_id: string; quantidade: number; observacoes?: string }>
-  }): Promise<{ sucesso: boolean; comanda_id: string; mensagem: string }> {
+  }): Promise<{ sucesso: boolean; codigo?: string; comanda_id?: string; mensagem: string }> {
     const { data, error } = await db.rpc('enviar_pedido_online', {
       p_mesa_numero: payload.mesaNumero,
       p_cliente_nome: payload.clienteNome,

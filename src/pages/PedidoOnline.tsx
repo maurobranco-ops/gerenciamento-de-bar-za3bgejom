@@ -49,6 +49,7 @@ import { SoundEffects } from '@/lib/soundEffects'
 import { AtendimentoStorage, AtendimentoAtivoLocal } from '@/lib/atendimentoStorage'
 import { resolveTenantAnonimo } from '@/lib/tenantAnonimo'
 import { generatePixBRCode, isPixConfigured } from '@/lib/pix'
+import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/errosPedido'
 
 interface CartItem {
   product: MenuItem
@@ -720,6 +721,15 @@ export default function PedidoOnline() {
     setSubmittingConta(true)
     try {
       const res = await BarService.solicitarContaMesa(mesaNum, forma, desejaNfce)
+      if (res.codigo === CONTEXTO_NAO_RESOLVIDO) {
+        toast({
+          variant: 'destructive',
+          title: 'Não foi possível identificar o estabelecimento',
+          description: CONTEXTO_NAO_RESOLVIDO_MENSAGEM,
+        })
+        setSubmittingConta(false)
+        return
+      }
       if (res.sucesso) {
         toast({
           title: 'Conta solicitada com sucesso!',
@@ -952,6 +962,19 @@ export default function PedidoOnline() {
       }
 
       const res = data as any
+
+      // Header x-tenant ausente/vazio no caminho anônimo: orientação é reabrir
+      // pelo QR Code da mesa (não é problema do cliente nem do pedido).
+      if (res?.sucesso === false && res?.codigo === CONTEXTO_NAO_RESOLVIDO) {
+        toast({
+          variant: 'destructive',
+          title: 'Não foi possível identificar o estabelecimento',
+          description: CONTEXTO_NAO_RESOLVIDO_MENSAGEM,
+        })
+        setSubmitting(false)
+        return
+      }
+
       const totalCalculado = cartTotal
       const targetComandaId = res?.comanda_id || `cmd-${mesaNum > 0 ? mesaNum : 10}`
 

@@ -30,6 +30,7 @@ import { resolveTenantAnonimo } from '@/lib/tenantAnonimo'
 import { setTenantAnonimoAtual } from '@/lib/supabase/globalHeaders'
 import { supabase } from '@/lib/supabase/client'
 import { BarService } from '@/services/barService'
+import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/errosPedido'
 
 interface MesaSelectorProps {
   mesas: TableRecord[]
@@ -112,15 +113,15 @@ export function MesaSelector({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialMesaParam])
 
-  // Carrega o nome do estabelecimento (tenant) das configurações do banco
+  // Carrega o nome do estabelecimento (tenant) das configurações do banco.
+  // Mesmo caminho da tela principal (fetchConfiguracoes com mesaAnonima): a RLS
+  // resolve o tenant pelo header x-mesa e o nome sai inteiro no celular.
   useEffect(() => {
     let isMounted = true
-    ;(supabase as any)
-      .from('configuracoes_bar')
-      .select('nome_fantasia')
-      .eq('id', 'principal')
-      .then(({ data }: { data: { nome_fantasia: string } | null }) => {
-        if (isMounted && data?.nome_fantasia) setNomeEstabelecimento(data.nome_fantasia)
+    if (!initialMesaParam || initialMesaParam <= 0) return
+    BarService.fetchConfiguracoes({ mesaAnonima: initialMesaParam })
+      .then((settings) => {
+        if (isMounted && settings?.nomeFantasia) setNomeEstabelecimento(settings.nomeFantasia)
       })
       .catch(() => {
         /* mantém fallback neutro */
@@ -128,7 +129,6 @@ export function MesaSelector({
     return () => {
       isMounted = false
     }
-    // Refaz a leitura quando o tenant da mesa resolve (header x-tenant já registrado)
   }, [initialMesaParam, tenantIdMesa])
 
   const nomeBar = nomeEstabelecimento || 'Bar'
@@ -355,7 +355,13 @@ export function MesaSelector({
       // Chama o método no BarService que executa a RPC iniciar_atendimento_online
       const res = await BarService.iniciarAtendimentoOnline(modalNomeMesa, nomeFormatado)
       if (res && res.sucesso === false) {
-        setNomeClienteError(res.mensagem || 'Não foi possível iniciar o atendimento.')
+        // Header x-tenant ausente/vazio no caminho anônimo: orientação é reabrir
+        // pelo QR Code da mesa (não é problema do cliente nem da mesa escolhida).
+        setNomeClienteError(
+          res.codigo === CONTEXTO_NAO_RESOLVIDO
+            ? CONTEXTO_NAO_RESOLVIDO_MENSAGEM
+            : res.mensagem || 'Não foi possível iniciar o atendimento.',
+        )
         setIniciandoAtendimento(false)
         return
       }
