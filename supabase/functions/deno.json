@@ -1,5 +1,6 @@
 {
   "_versions": {
-    "admin-users": 30
+    "admin-users": 30,
+    "diag-anon-contexto": 1
   }
 }
