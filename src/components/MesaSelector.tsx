@@ -31,6 +31,13 @@ import { setTenantAnonimoAtual } from '@/lib/supabase/globalHeaders'
 import { supabase } from '@/lib/supabase/client'
 import { BarService } from '@/services/barService'
 import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/errosPedido'
+import { restaurarHeadersAnonimos, tenantDoContextoAnonimo } from '@/lib/sessaoAnonima'
+
+// Registra ANTES da 1ª consulta/RPC deste módulo. Na 1ª visita, restaurar é
+// no-op (sessão vazia — nada de legado). Com sessão ativa e URL sem ?t=, o
+// x-tenant/x-mesa do QR voltam a ser enviados e configuracoes_bar/mesas e a
+// RPC iniciar_atendimento_online resolvem o estabelecimento normalmente.
+restaurarHeadersAnonimos()
 
 interface MesaSelectorProps {
   mesas: TableRecord[]
@@ -95,8 +102,13 @@ export function MesaSelector({
   useEffect(() => {
     let isMounted = true
     if (!initialMesaParam || initialMesaParam <= 0) return
-    const tenantDaUrl = new URLSearchParams(window.location.search).get('t')
-    resolveTenantAnonimo(initialMesaParam, tenantDaUrl).then((tenantId) => {
+    // Tenant do ?t= da URL e, na falta dele, da sessão anônima persistida —
+    // resolveTenantAnonimo casa a mesa DENTRO desse tenant (sem colisão entre
+    // estabelecimentos) em vez do caminho legado de leitura de mesas soltas.
+    const tenantDoContexto = tenantDoContextoAnonimo(
+      new URLSearchParams(window.location.search).get('t'),
+    )
+    resolveTenantAnonimo(initialMesaParam, tenantDoContexto).then((tenantId) => {
       if (isMounted && tenantId) {
         setTenantIdMesa(tenantId)
         // Header x-tenant na sessão global: leituras anônimas seguintes casam tenant + mesa
@@ -133,10 +145,11 @@ export function MesaSelector({
 
   const nomeBar = nomeEstabelecimento || 'Bar'
 
-  // Banner de confirmação do estabelecimento (QR novo codifica ?t=<uuid>)
+  // Banner de confirmação do estabelecimento (QR novo codifica ?t=<uuid>);
+  // com a sessão anônima persistida, o banner também aparece sem ?t= na URL
+  // (navegação interna não deve esconder em qual bar o cliente está pedindo)
   const [veioDoQrComTenant] = useState<boolean>(() => {
-    const t = new URLSearchParams(window.location.search).get('t')
-    return Boolean(t && UUID_RE.test(t))
+    return Boolean(tenantDoContextoAnonimo(new URLSearchParams(window.location.search).get('t')))
   })
 
   // Flag para disparar seleção automática por QR/parâmetro apenas uma vez

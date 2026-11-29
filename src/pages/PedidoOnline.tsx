@@ -50,6 +50,7 @@ import { AtendimentoStorage, AtendimentoAtivoLocal } from '@/lib/atendimentoStor
 import { resolveTenantAnonimo } from '@/lib/tenantAnonimo'
 import { generatePixBRCode, isPixConfigured } from '@/lib/pix'
 import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/errosPedido'
+import { restaurarHeadersAnonimos, tenantDoContextoAnonimo } from '@/lib/sessaoAnonima'
 
 interface CartItem {
   product: MenuItem
@@ -67,11 +68,14 @@ export default function PedidoOnline() {
     : parseInt(searchParams.get('mesa') || '0', 10)
 
   // Tenant codificado no QR novo: /pedido?t=<uuid>&mesa=X. O par (t, mesa) é o
-  // que impede a colisão de número de mesa entre estabelecimentos.
-  const tenantParam = searchParams.get('t')
+  // que impede a colisão de número de mesa entre estabelecimentos. Sem ?t= na
+  // URL (navegação interna), o tenant da sessão anônima persistida assume —
+  // null quando não há contexto, e o /pedido segue exibindo a mensagem do QR.
+  const tenantParam = tenantDoContextoAnonimo(searchParams.get('t'))
 
-  // Injeção síncrona do header x-mesa (antes dos efeitos dos componentes filhos,
-  // ex.: MesaSelector) para as políticas RLS anon resolverem o tenant pela mesa.
+  // Injeção síncrona dos headers x-mesa/x-tenant (antes dos efeitos dos
+  // componentes filhos, ex.: MesaSelector) para as políticas RLS anon e as RPCs
+  // resolverem o tenant pela mesa — vêm da URL ou da sessão persistida.
   if (!isNaN(mesaParam) && mesaParam > 0) {
     setMesaAnonimaAtual(mesaParam)
   }
@@ -146,8 +150,9 @@ export default function PedidoOnline() {
   const [tenantIdMesa, setTenantIdMesa] = useState<string | null>(null)
   // Banner de confirmação do estabelecimento (QR novo tem ?t=; placas antigas não)
   const [veioDoQrComTenant, setVeioDoQrComTenant] = useState<boolean>(() => {
-    const t = new URLSearchParams(window.location.search).get('t')
-    return Boolean(t && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t))
+    // Aceita o tenant da sessão anônima persistida também (banner não deve
+    // sumir quando a navegação interna derruba o ?t= da URL)
+    return Boolean(tenantDoContextoAnonimo(searchParams.get('t')))
   })
   const [bannerFechado, setBannerFechado] = useState(false)
 
@@ -188,7 +193,8 @@ export default function PedidoOnline() {
   useEffect(() => {
     let ativo = true
     // CORREÇÃO DA CORRIDA: aguarda a resolução do tenant ANTES do fetch — sem o
-    // header x-tenant/x-mesa ativo a política anon devolve vazio.
+    // header x-tenant/x-mesa ativo a política anon devolve vazio. O tenant do
+    // contexto (URL ou sessão) já entra como dica em resolveTenantAnonimo.
     const carregar = async () => {
       if (mesaParam > 0) {
         const tenantId = await resolveTenantAnonimo(mesaParam, tenantParam)

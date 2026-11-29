@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase/client'
 import { registrarTenantDaMesa } from '@/lib/atendimentoStorage'
+import { tenantDoContextoAnonimo } from '@/lib/sessaoAnonima'
 
 /**
  * Resolve o tenant (estabelecimento) de um cliente anônimo do pedido on-line.
@@ -24,11 +25,10 @@ export async function resolveTenantAnonimo(
   tenantUrl?: string | null,
 ): Promise<string | null> {
   if (!mesa || mesa <= 0) return null
-  // Só aceita o parâmetro ?t= se for um UUID válido (defesa contra URL adulterada)
-  const tenantParam =
-    tenantUrl && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantUrl)
-      ? tenantUrl
-      : null
+  // Só aceita o parâmetro ?t= se for um UUID válido (defesa contra URL adulterada);
+  // sem ?t= na URL, cai para o tenant da sessão anônima persistida (QR lido
+  // antes, que sobreviveu a navegações internas). Null em ambos → legado.
+  const tenantParam = tenantDoContextoAnonimo(tenantUrl)
 
   const chaveCache = `${tenantParam || ''}::${mesa}`
   const emCache = cachePorPar.get(chaveCache)

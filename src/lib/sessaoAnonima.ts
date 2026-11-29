@@ -25,6 +25,17 @@ export function isUuidValido(valor: string | null | undefined): boolean {
   return typeof valor === 'string' && UUID_RE.test(valor)
 }
 
+/**
+ * Tenant do contexto anônimo corrente: o ?t= da URL quando presente (fonte
+ * mais recente — uma nova leitura de QR sobrescreve a sessão) e, na falta dele,
+ * o tenant persistido em sessionStorage. Null quando nenhum dos dois existe —
+ * é o sinal de "sem contexto" que mantém a mensagem do QR intacta.
+ */
+export function tenantDoContextoAnonimo(urlTenant?: string | null): string | null {
+  if (isUuidValido(urlTenant)) return urlTenant as string
+  return lerSessaoAnonima()?.tenantId ?? null
+}
+
 /** Persiste o contexto anônimo (tenant + mesa) da visita atual. */
 export function salvarSessaoAnonima(
   tenantId: string | null | undefined,

@@ -30,6 +30,11 @@ function capturarDoBoot(): void {
   }
 }
 
+/** Caminho do primeiro segmento da URL atual ('' na raiz '/'). */
+function primeiroSegmento(pathname: string): string {
+  return pathname.split('/')[1] || ''
+}
+
 /**
  * Boot do contexto anônimo do /pedido.
  *
@@ -38,11 +43,15 @@ function capturarDoBoot(): void {
  * 2. Em QUALQUER rota anônima (/pedido*), restaura os headers x-tenant/x-mesa a
  *    partir da sessão persistida quando a URL atual não traz mais ?t= — a
  *    sessão anônima sobrevive a navegações internas.
- * 3. Se a sessão persistida tem tenant e a URL atual é /pedido SEM ?t=
- *    (navegação do preview/botão voltar derrubou o parâmetro), redireciona de
- *    volta para /pedido?t=…&mesa=… preservando o contexto — de /pedido/1 e
- *    /pedido sem mesa, porém, NÃO redireciona (o fluxo interno usa essas rotas
- *    deliberadamente; restaurar os headers basta).
+ * 3. Se a sessão persistida tem tenant e a URL atual ficou SEM ?t= (troca de
+ *    rota, botão voltar ou o preview do app caiu em '/'), redireciona de volta
+ *    para /pedido?t=…&mesa=… preservando o contexto:
+ *    - de /pedido sem search: sempre (é o caso reportado — contexto perdido);
+ *    - de /pedido/1 e /pedido/1?qualquer=coisa: NÃO (o fluxo interno usa essas
+ *      rotas deliberadamente; restaurar os headers basta);
+ *    - de '/': somente quando a sessão persistiu a MESA junto (o par completo
+ *      do QR) — devolve o cliente ao canônico do próprio pedido. Nunca roda em
+ *      rotas logadas (não-anônimas) nem em /login.
  */
 export function AnonSessionBoot() {
   const location = useLocation()
@@ -52,8 +61,10 @@ export function AnonSessionBoot() {
 
   useEffect(() => {
     capturarDoBoot()
-    const naRotaPedido = location.pathname === '/pedido' || location.pathname.startsWith('/pedido/')
-    if (!naRotaPedido) return
+    const caminho = location.pathname
+    const ehRotaPedido = caminho === '/pedido' || caminho.startsWith('/pedido/')
+    const ehRotaAnonima = ehRotaPedido || caminho === '/'
+    if (!ehRotaAnonima) return
 
     const t = new URLSearchParams(location.search).get('t')
     if (t && UUID_RE.test(t)) {
@@ -64,8 +75,18 @@ export function AnonSessionBoot() {
 
     // URL sem ?t=: restaura headers da sessão persistida
     const sessao = restaurarHeadersAnonimos()
-    if (sessao && location.pathname === '/pedido' && !location.search) {
+    if (!sessao) return
+
+    if (caminho === '/pedido' && !location.search) {
       // Navegação derrubou o contexto da URL: volta para o canônico /pedido?t=…&mesa=…
+      setRedirectPara(`/pedido?t=${encodeURIComponent(sessao.tenantId)}&mesa=${sessao.mesaNumero}`)
+      return
+    }
+
+    if (caminho === '/' && sessao.mesaNumero > 0) {
+      // O app caiu na raiz (troca de rota / preview) com uma sessão anônima
+      // completa (tenant + mesa): devolve ao /pedido do QR — sem isso o cliente
+      // vê o dashboard de login/logado em vez do próprio pedido em andamento.
       setRedirectPara(`/pedido?t=${encodeURIComponent(sessao.tenantId)}&mesa=${sessao.mesaNumero}`)
     }
     // searchParams entra nas deps: cada mudança de query reavalia a restauração
