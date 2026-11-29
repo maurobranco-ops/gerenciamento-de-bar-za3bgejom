@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import { installXMesaFetch } from '@/lib/supabase/globalHeaders'
+import { AnonSessionBoot } from './components/AnonSessionBoot'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
@@ -43,6 +44,9 @@ export function App() {
         <AuthProvider>
           <BarProvider>
             <BrowserRouter>
+              {/* Persiste ?t=/?mesa= do QR em sessionStorage no boot e restaura
+                  os headers x-tenant/x-mesa quando a URL os perde */}
+              <AnonSessionBoot />
               <Routes>
                 {/* Rotas Públicas: Pedido On-line pelo QR Code da Mesa e Login */}
                 <Route path="/login" element={<Login />} />
