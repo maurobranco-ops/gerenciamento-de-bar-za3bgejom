@@ -270,6 +270,12 @@ export default function PedidoOnline() {
   const [loadingDetalhesConta, setLoadingDetalhesConta] = useState(false)
   const [submittingConta, setSubmittingConta] = useState(false)
 
+  // Aviso persistente de falha de contexto anônimo (CONTEXTO_NAO_RESOLVIDO /
+  // ESTABELECIMENTO_DIFERENTE). O polling de 4s chama as RPCs de leitura em
+  // ciclo: o aviso fica fixo enquanto o contexto não resolve (não pisca a cada
+  // 4s) e é limpo quando a RPC volta a responder com dados.
+  const [avisoContexto, setAvisoContexto] = useState<string | null>(null)
+
   // Estado de fechamento final da comanda
   const isMesaFechada =
     !isDelivery &&
@@ -581,7 +587,18 @@ export default function PedidoOnline() {
         })
 
         if (!error && data) {
-          const mapped: TrackedOrderItem[] = data.map((row: any) => ({
+          // A RPC (agora jsonb) devolve {itens:[...]} e, em falha de contexto,
+          // {itens:[], codigo, mensagem} — exibe aviso em vez de ignorar.
+          if (data.codigo) {
+            setAvisoContexto(
+              data.mensagem ? String(data.mensagem) : CONTEXTO_NAO_RESOLVIDO_MENSAGEM,
+            )
+            return
+          }
+          // RPC respondeu com dados: limpa o aviso persistente
+          setAvisoContexto(null)
+          const rows = Array.isArray(data.itens) ? data.itens : []
+          const mapped: TrackedOrderItem[] = rows.map((row: any) => ({
             fila_id: row.fila_id,
             comanda_item_id: row.comanda_item_id,
             comanda_id: row.comanda_id,
@@ -647,6 +664,14 @@ export default function PedidoOnline() {
       if (!silent) setLoadingDetalhesConta(true)
       try {
         const dados = await BarService.obterDetalhesContaMesa(mesaNum)
+        if (dados.codigo) {
+          // Contexto anônimo não resolveu: aviso persistente em vez de congelar
+          // o valor parcial silenciosamente (limpo quando a RPC voltar a responder).
+          setAvisoContexto(dados.mensagem || CONTEXTO_NAO_RESOLVIDO_MENSAGEM)
+          return
+        }
+        // RPC respondeu com dados: limpa o aviso persistente
+        setAvisoContexto(null)
         setDetalhesConta(dados)
       } catch (err) {
         console.warn('Erro ao carregar detalhes da conta da mesa:', err)
@@ -1154,6 +1179,26 @@ export default function PedidoOnline() {
                 </span>
               </div>
             </div>
+
+            {/* Aviso persistente de contexto anônimo não resolvido (polling não
+                congela em silêncio): fixo enquanto a RPC de leitura devolver codigo,
+                some quando voltar a responder com dados. role="alert" para leitor
+                de tela. */}
+            {avisoContexto && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-2xl bg-red-950/40 border border-red-500/50 shadow-lg flex items-start gap-2.5"
+              >
+                <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-sm font-black text-red-200 leading-snug">{avisoContexto}</p>
+                  <p className="text-[11px] text-red-300/70 mt-0.5">
+                    Não feche esta tela sem resolver o aviso — seus itens continuam registrados no
+                    estabelecimento.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Banner de confirmação do estabelecimento (QR novo codifica ?t=<uuid>) */}
             {!isDelivery && veioDoQrComTenant && !bannerFechado && nomeEstabelecimento && (

@@ -97,6 +97,10 @@ export interface Comanda {
 
 export interface DetalhesContaMesa {
   encontrada: boolean
+  // Código de falha de contexto (CONTEXTO_NAO_RESOLVIDO/ESTABELECIMENTO_DIFERENTE)
+  // devolvido pela RPC obter_detalhes_conta_mesa em vez de encontrada:false silencioso.
+  codigo?: string
+  mensagem?: string
   comandaId?: string
   mesaNumero?: number
   clienteNome?: string

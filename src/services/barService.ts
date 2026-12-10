@@ -1136,6 +1136,16 @@ export const BarService = {
     const statusContaSanitizado: StatusContaCliente =
       isOcupada && rawStatus === 'fechada' ? 'nenhum' : rawStatus
 
+    // Falha de contexto (mesmo padrão de solicitar_conta_mesa): propaga codigo/
+    // mensagem para o /pedido exibir o aviso em vez de congelar silenciosamente.
+    if (data?.codigo) {
+      return {
+        encontrada: false,
+        codigo: String(data.codigo),
+        mensagem: data.mensagem ? String(data.mensagem) : undefined,
+      }
+    }
+
     let nfceDoc: FiscalDocument | null = null
     if (data?.nfce_documento) {
       const doc = data.nfce_documento
