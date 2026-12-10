@@ -1,11 +1,17 @@
 // AVOID UPDATING THIS FILE DIRECTLY. It is automatically generated.
-export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
 
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: '14.18'
+    PostgrestVersion: "14.18"
   }
   public: {
     Tables: {
@@ -19,6 +25,7 @@ export type Database = {
           saldo_abertura: number
           tenant_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           data: string
@@ -39,11 +46,11 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'caixa_diarios_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "caixa_diarios_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -61,6 +68,7 @@ export type Database = {
           tenant_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           comanda_id: string
           created_at?: string
@@ -89,25 +97,25 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'comanda_itens_comanda_id_fkey'
-            columns: ['tenant_id', 'comanda_id']
+            foreignKeyName: "comanda_itens_comanda_id_fkey"
+            columns: ["tenant_id", "comanda_id"]
             isOneToOne: false
-            referencedRelation: 'comandas'
-            referencedColumns: ['tenant_id', 'id']
+            referencedRelation: "comandas"
+            referencedColumns: ["tenant_id", "id"]
           },
           {
-            foreignKeyName: 'comanda_itens_produto_id_fkey'
-            columns: ['produto_id']
+            foreignKeyName: "comanda_itens_produto_id_fkey"
+            columns: ["produto_id"]
             isOneToOne: false
-            referencedRelation: 'produtos'
-            referencedColumns: ['id']
+            referencedRelation: "produtos"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: 'comanda_itens_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "comanda_itens_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -134,6 +142,7 @@ export type Database = {
           total: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           aberta_em?: string | null
           cliente_nome?: string | null
@@ -180,18 +189,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'comandas_mesa_tenant_numero_fkey'
-            columns: ['tenant_id', 'mesa_numero']
+            foreignKeyName: "comandas_mesa_tenant_numero_fkey"
+            columns: ["tenant_id", "mesa_numero"]
             isOneToOne: false
-            referencedRelation: 'mesas'
-            referencedColumns: ['tenant_id', 'numero']
+            referencedRelation: "mesas"
+            referencedColumns: ["tenant_id", "numero"]
           },
           {
-            foreignKeyName: 'comandas_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "comandas_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -217,6 +226,7 @@ export type Database = {
           tenant_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           cnpj?: string
           created_at?: string
@@ -261,11 +271,11 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'configuracoes_bar_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "configuracoes_bar_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -285,6 +295,7 @@ export type Database = {
           tipo: string
           valor: number
         }
+        ComputedFields: never
         Insert: {
           chave_acesso?: string | null
           comanda_id?: string | null
@@ -317,18 +328,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'documentos_fiscais_comanda_id_fkey'
-            columns: ['tenant_id', 'comanda_id']
+            foreignKeyName: "documentos_fiscais_comanda_id_fkey"
+            columns: ["tenant_id", "comanda_id"]
             isOneToOne: false
-            referencedRelation: 'comandas'
-            referencedColumns: ['tenant_id', 'id']
+            referencedRelation: "comandas"
+            referencedColumns: ["tenant_id", "id"]
           },
           {
-            foreignKeyName: 'documentos_fiscais_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "documentos_fiscais_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -337,7 +348,7 @@ export type Database = {
           ativo: boolean
           atualizado_em: string
           cnpj: string | null
-          config: Json
+          config: NonNullable<Json>
           cor_primaria: string
           criado_em: string
           endereco: string | null
@@ -345,11 +356,12 @@ export type Database = {
           logo_url: string | null
           nome: string
         }
+        ComputedFields: never
         Insert: {
           ativo?: boolean
           atualizado_em?: string
           cnpj?: string | null
-          config?: Json
+          config?: NonNullable<Json>
           cor_primaria?: string
           criado_em?: string
           endereco?: string | null
@@ -361,7 +373,7 @@ export type Database = {
           ativo?: boolean
           atualizado_em?: string
           cnpj?: string | null
-          config?: Json
+          config?: NonNullable<Json>
           cor_primaria?: string
           criado_em?: string
           endereco?: string | null
@@ -383,6 +395,7 @@ export type Database = {
           tenant_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           area_preparo: string
           comanda_item_id?: string | null
@@ -407,18 +420,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'fila_cozinha_comanda_item_id_fkey'
-            columns: ['comanda_item_id']
+            foreignKeyName: "fila_cozinha_comanda_item_id_fkey"
+            columns: ["comanda_item_id"]
             isOneToOne: false
-            referencedRelation: 'comanda_itens'
-            referencedColumns: ['id']
+            referencedRelation: "comanda_itens"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: 'fila_cozinha_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "fila_cozinha_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -432,6 +445,7 @@ export type Database = {
           tenant_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           capacidade?: number
           created_at?: string
@@ -452,11 +466,11 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'mesas_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "mesas_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -475,6 +489,7 @@ export type Database = {
           unidade: string
           usuario: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           data_hora?: string
@@ -505,18 +520,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'movimentacoes_estoque_produto_id_fkey'
-            columns: ['produto_id']
+            foreignKeyName: "movimentacoes_estoque_produto_id_fkey"
+            columns: ["produto_id"]
             isOneToOne: false
-            referencedRelation: 'produtos'
-            referencedColumns: ['id']
+            referencedRelation: "produtos"
+            referencedColumns: ["id"]
           },
           {
-            foreignKeyName: 'movimentacoes_estoque_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "movimentacoes_estoque_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -533,6 +548,7 @@ export type Database = {
           usuario: string
           valor: number
         }
+        ComputedFields: never
         Insert: {
           comanda_id?: string | null
           created_at?: string
@@ -559,18 +575,18 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'movimentos_caixa_comanda_id_fkey'
-            columns: ['tenant_id', 'comanda_id']
+            foreignKeyName: "movimentos_caixa_comanda_id_fkey"
+            columns: ["tenant_id", "comanda_id"]
             isOneToOne: false
-            referencedRelation: 'comandas'
-            referencedColumns: ['tenant_id', 'id']
+            referencedRelation: "comandas"
+            referencedColumns: ["tenant_id", "id"]
           },
           {
-            foreignKeyName: 'movimentos_caixa_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "movimentos_caixa_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -585,6 +601,7 @@ export type Database = {
           tenant_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           ativo?: boolean
           created_at?: string
@@ -607,11 +624,11 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'perfis_usuarios_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "perfis_usuarios_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -632,6 +649,7 @@ export type Database = {
           unidade: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           area_preparo?: string
           ativo?: boolean
@@ -666,11 +684,11 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: 'produtos_tenant_fk'
-            columns: ['tenant_id']
+            foreignKeyName: "produtos_tenant_fk"
+            columns: ["tenant_id"]
             isOneToOne: false
-            referencedRelation: 'estabelecimentos'
-            referencedColumns: ['id']
+            referencedRelation: "estabelecimentos"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -752,7 +770,7 @@ export type Database = {
         Returns: Json
       }
       admin_listar_estabelecimentos: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           ativo: boolean
           cnpj: string
@@ -766,7 +784,7 @@ export type Database = {
         }[]
       }
       admin_listar_usuarios: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           ativo: boolean
           email: string
@@ -832,12 +850,18 @@ export type Database = {
         Args: { p_documento_id: string }
         Returns: boolean
       }
-      codigo_falha_contexto: { Args: never; Returns: string }
+      codigo_falha_contexto: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       enviar_pedido_online: {
         Args: { p_cliente_nome: string; p_itens: Json; p_mesa_numero: number }
         Returns: Json
       }
-      estabelecimento_atual: { Args: never; Returns: string }
+      estabelecimento_atual: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       fechar_mesa_sem_consumo: {
         Args: { p_mesa_numero: number }
         Returns: Json
@@ -882,7 +906,7 @@ export type Database = {
         Returns: Json
       }
       gerente_listar_estabelecimentos: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           ativo: boolean
           cnpj: string
@@ -917,17 +941,23 @@ export type Database = {
         }
         Returns: Json
       }
-      get_current_user_profile: { Args: never; Returns: string }
+      get_current_user_profile: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       iniciar_atendimento_online: {
         Args: { p_cliente_nome: string; p_mesa_numero: number }
         Returns: Json
       }
-      is_admin: { Args: never; Returns: boolean }
-      is_caixa: { Args: never; Returns: boolean }
-      is_cozinha: { Args: never; Returns: boolean }
-      is_garcom: { Args: never; Returns: boolean }
-      is_gerente: { Args: never; Returns: boolean }
-      is_operador_cozinha: { Args: never; Returns: boolean }
+      is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_caixa: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_cozinha: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_garcom: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_gerente: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_operador_cozinha: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       obter_detalhes_conta_mesa: {
         Args: { p_mesa_numero: number }
         Returns: Json
@@ -1010,31 +1040,33 @@ export type Database = {
   }
 }
 
-type DatabaseWithoutInternals = Omit<Database, '__InternalSupabase'>
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
 
-type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, 'public'>]
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
-    | keyof (DefaultSchema['Tables'] & DefaultSchema['Views'])
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables'] &
-        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Views'])
-    : never = never,
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
-  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables'] &
-      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Views'])[TableName] extends {
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R
     }
     ? R
     : never
-  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema['Tables'] & DefaultSchema['Views'])
-    ? (DefaultSchema['Tables'] & DefaultSchema['Views'])[DefaultSchemaTableNameOrOptions] extends {
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
         Row: infer R
       }
       ? R
@@ -1043,23 +1075,23 @@ export type Tables<
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema['Tables']
+    | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables']
-    : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
-  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables'][TableName] extends {
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Insert: infer I
     }
     ? I
     : never
-  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema['Tables']
-    ? DefaultSchema['Tables'][DefaultSchemaTableNameOrOptions] extends {
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
         Insert: infer I
       }
       ? I
@@ -1068,23 +1100,23 @@ export type TablesInsert<
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema['Tables']
+    | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables']
-    : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
-  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions['schema']]['Tables'][TableName] extends {
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
       Update: infer U
     }
     ? U
     : never
-  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema['Tables']
-    ? DefaultSchema['Tables'][DefaultSchemaTableNameOrOptions] extends {
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
         Update: infer U
       }
       ? U
@@ -1093,36 +1125,36 @@ export type TablesUpdate<
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
-    | keyof DefaultSchema['Enums']
+    | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions['schema']]['Enums']
-    : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
-  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions['schema']]['Enums'][EnumName]
-  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema['Enums']
-    ? DefaultSchema['Enums'][DefaultSchemaEnumNameOrOptions]
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
     : never
 
 export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
-    | keyof DefaultSchema['CompositeTypes']
+    | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions['schema']]['CompositeTypes']
-    : never = never,
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
-  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions['schema']]['CompositeTypes'][CompositeTypeName]
-  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema['CompositeTypes']
-    ? DefaultSchema['CompositeTypes'][PublicCompositeTypeNameOrOptions]
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
     : never
 
 export const Constants = {
@@ -1130,3 +1162,4 @@ export const Constants = {
     Enums: {},
   },
 } as const
+
