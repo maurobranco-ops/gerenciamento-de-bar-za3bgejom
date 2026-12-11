@@ -23,6 +23,7 @@ import {
   ChefHat,
   Utensils,
   ArrowLeft,
+  RefreshCw,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase/client'
 import { setMesaAnonimaAtual, setTenantAnonimoAtual } from '@/lib/supabase/globalHeaders'
@@ -106,6 +107,16 @@ export default function PedidoOnline() {
 
   const [products, setProducts] = useState<MenuItem[]>([])
   const [loading, setLoading] = useState(true)
+  // Erro da busca de produtos: exibido em banner (role="alert") em vez de
+  // engolido no console.error — o cliente vê que o cardápio falhou e tem o
+  // botão "Tentar novamente" (mesmo padrão visual do avisoContexto).
+  const [erroMenu, setErroMenu] = useState<string | null>(null)
+  // Controle de refetch do cardápio: guarda o contexto de headers (tenant|mesa)
+  // da última carga bem-sucedida e as cargas em voo, para que o fetchMenu refaça
+  // a busca automaticamente quando o contexto anônimo resolver/reescrever os
+  // headers x-tenant/x-mesa — sem duplicar a carga na mesma montagem.
+  const ultimoMenuOkRef = React.useRef<string | null>(null)
+  const menusEmVooRef = React.useRef<Set<string>>(new Set())
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas')
   const [searchQuery, setSearchQuery] = useState('')
 
@@ -505,9 +516,15 @@ export default function PedidoOnline() {
   }, [fetchMesas])
 
   // Carrega cardápio público ativo do banco e taxa de entrega das configurações
-  useEffect(() => {
-    const fetchMenu = async () => {
+  const fetchMenu = React.useCallback(
+    async ({ silencioso = false } = {}) => {
+      // Dedup: a mesma busca não roda duas vezes em paralelo (o efeito de retry
+      // e o botão "Tentar novamente" podem disparar juntos).
+      const chaveVoo = `menu::${mesaParam}::${tenantParam || ''}`
+      if (menusEmVooRef.current.has(chaveVoo)) return
+      menusEmVooRef.current.add(chaveVoo)
       try {
+        if (!silencioso) setLoading(true)
         // CORREÇÃO DA CORRIDA: aguarda a resolução do tenant ANTES de qualquer
         // fetch — a política anônima de produtos exige o header x-tenant/x-mesa
         // (registrado no wrapper de globalThis.fetch), que só existe depois que
@@ -521,7 +538,15 @@ export default function PedidoOnline() {
           setTenantAnonimoAtual(tenantId)
           if (tenantId) setTenantIdMesa(tenantId)
         }
-        setLoading(true)
+        // Sem contexto anônimo válido (mesa sem tenant resolvido): a política RLS
+        // anon de produtos não resolve o tenant e devolve vazio — sai cedo com o
+        // banner de erro, para que o cardápio não fique "vazio para sempre".
+        if (mesaParam > 0 && !tenantParam && !tenantIdMesa) {
+          setErroMenu(
+            'Não foi possível confirmar o estabelecimento da sua mesa. Toque em "Tentar novamente" em instantes.',
+          )
+          return
+        }
         const [prodRes, configRes] = await Promise.all([
           (supabase as any)
             .from('produtos')
@@ -545,7 +570,12 @@ export default function PedidoOnline() {
         const data = prodRes.data
         const error = prodRes.error
 
-        if (!error && data) {
+        if (error) {
+          // Erro visível na tela (banner + botão), não só console.error
+          setErroMenu(error.message || 'Não foi possível carregar o cardápio.')
+          return
+        }
+        if (data) {
           const mapped: MenuItem[] = data.map((p: any) => ({
             id: p.id,
             name: p.nome,
@@ -560,19 +590,46 @@ export default function PedidoOnline() {
             imageUrl: p.image_url,
           }))
           setProducts(mapped)
+          setErroMenu(null)
+          // Sucesso: marca o contexto de headers que produziu este cardápio —
+          // é o que permite detectar "o contexto resolveu DEPOIS" e refazer.
+          ultimoMenuOkRef.current = `${tenantIdMesa || tenantParam || ''}|${mesaParam}`
         }
-      } catch (err) {
+      } catch (err: any) {
         console.error('Erro ao carregar cardápio on-line:', err)
+        setErroMenu(err?.message || 'Não foi possível carregar o cardápio. Verifique sua conexão.')
       } finally {
+        menusEmVooRef.current.delete(chaveVoo)
         setLoading(false)
       }
-    }
+      // tenantIdMesa entra para o refetch automático disparar quando o tenant
+      // resolver DEPOIS da primeira carga (estado muda → efeito abaixo reage).
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    },
+    [mesaParam, tenantParam, tenantIdMesa],
+  )
 
+  useEffect(() => {
     fetchMenu()
     // tenantParam nas deps: a resolução do tenant é awaitada dentro do efeito,
     // garantindo que nenhum SELECT saia antes do header x-tenant/x-mesa ativo.
+  }, [fetchMenu])
+
+  // RETENTATIVA AUTOMÁTICA DO CARDÁPIO: quando o contexto anônimo
+  // resolver/reescrever os headers (tenantIdMesa muda de null → uuid, mesmo
+  // gatilho da sessão restaurada — v0.0.81/0.0.82), e a última carga do
+  // cardápio não tiver corrido com ESTE contexto, refaz a busca uma vez. É o
+  // caso reportado: a 1ª busca sai antes dos headers registrarem, a tela fica
+  // vazia para sempre e o erro era engolido no console.
+  useEffect(() => {
+    const contextoAtual = `${tenantIdMesa || tenantParam || ''}|${mesaParam}`
+    if (products.length === 0 && ultimoMenuOkRef.current !== contextoAtual && !loading) {
+      ultimoMenuOkRef.current = contextoAtual
+      fetchMenu({ silencioso: true })
+    }
+    // Dispara exatamente quando o tenant resolve (estado muda) ou a mesa muda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mesaParam, tenantParam])
+  }, [tenantIdMesa, mesaParam, tenantParam])
 
   // Buscar status ao vivo da fila da mesa/comanda
   const fetchOrderStatus = React.useCallback(
@@ -1200,6 +1257,36 @@ export default function PedidoOnline() {
               </div>
             )}
 
+            {/* Banner de erro da busca do cardápio (antes engolido no
+                console.error e o cardápio ficava vazio silenciosamente):
+                visível com a mensagem do erro + botão "Tentar novamente"
+                quando há contexto anônimo ativo. */}
+            {erroMenu && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-2xl bg-red-950/40 border border-red-500/50 shadow-lg flex items-start justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <AlertCircle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-black text-red-200 leading-snug">
+                      Não foi possível carregar o cardápio
+                    </p>
+                    <p className="text-[11px] text-red-300/70 mt-0.5 break-words">{erroMenu}</p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => fetchMenu()}
+                  className="shrink-0 bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs h-9 px-3.5 shadow-md shadow-amber-950/40"
+                >
+                  <RefreshCw className="w-4 h-4 mr-1.5" />
+                  Tentar novamente
+                </Button>
+              </div>
+            )}
+
             {/* Banner de confirmação do estabelecimento (QR novo codifica ?t=<uuid>) */}
             {!isDelivery && veioDoQrComTenant && !bannerFechado && nomeEstabelecimento && (
               <div
@@ -1271,6 +1358,29 @@ export default function PedidoOnline() {
             {/* CARDÁPIO & PRODUTOS: Exibidos apenas quando não há solicitação de fechamento ativa */}
             {!isContaAtiva && (
               <>
+                {/* Cardápio vazio COM contexto anônimo ativo: não é "sem itens"
+                    — é a busca que falhou em silêncio. Oferece refetch manual. */}
+                {!loading &&
+                  !erroMenu &&
+                  products.length === 0 &&
+                  (isDelivery || tenantIdMesa || tenantParam) && (
+                    <div className="py-8 text-center space-y-3 border border-dashed border-amber-500/40 rounded-2xl bg-amber-950/10">
+                      <p className="text-sm text-stone-300 px-4">
+                        O cardápio ainda não carregou. Se você acabou de abrir esta página, aguarde
+                        um instante ou toque para buscar de novo.
+                      </p>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => fetchMenu()}
+                        className="bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs h-9 px-3.5 shadow-md shadow-amber-950/40"
+                      >
+                        <RefreshCw className="w-4 h-4 mr-1.5" />
+                        Tentar novamente
+                      </Button>
+                    </div>
+                  )}
+
                 {/* Busca e Categorias */}
                 <div id="secao-cardapio" className="space-y-3 pt-1">
                   <div className="relative">
