@@ -27,7 +27,7 @@ import {
 import { QRScanner } from './QRScanner'
 import { AtendimentoStorage, AtendimentoAtivoLocal } from '@/lib/atendimentoStorage'
 import { resolveTenantAnonimo } from '@/lib/tenantAnonimo'
-import { setTenantAnonimoAtual } from '@/lib/supabase/globalHeaders'
+import { registrarTenantResolvido } from '@/lib/sessaoAnonima'
 import { supabase } from '@/lib/supabase/client'
 import { BarService } from '@/services/barService'
 import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/errosPedido'
@@ -111,8 +111,9 @@ export function MesaSelector({
     resolveTenantAnonimo(initialMesaParam, tenantDoContexto).then((tenantId) => {
       if (isMounted && tenantId) {
         setTenantIdMesa(tenantId)
-        // Header x-tenant na sessão global: leituras anônimas seguintes casam tenant + mesa
-        setTenantAnonimoAtual(tenantId)
+        // Header x-tenant na sessão global: leituras anônimas seguintes casam
+        // tenant + mesa (fonte única: sessaoAnonima.ts)
+        registrarTenantResolvido(tenantId)
         if (propAtendimentoAtivo === undefined) {
           setActiveSession(AtendimentoStorage.get(tenantId, initialMesaParam))
         }

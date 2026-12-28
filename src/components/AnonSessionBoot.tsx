@@ -4,8 +4,8 @@ import { ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   limparSessaoAnonima,
+  registrarContextoAnonimoDaUrl,
   restaurarHeadersAnonimos,
-  salvarSessaoAnonima,
   urlPedidoDaSessao,
   registrarRedirectAnonimo,
   isLoopAbortado,
@@ -23,18 +23,17 @@ export const MENSAGEM_LOOP_REDIRECT = 'Não foi possível abrir a mesa — reabr
  */
 function capturarDoBoot(): void {
   const params = new URLSearchParams(window.location.search)
-  const t = params.get('t')
   const mesaRaw = params.get('mesa')
   const mesa = mesaRaw ? parseInt(mesaRaw, 10) : NaN
-  if (t && UUID_RE.test(t) && !isNaN(mesa) && mesa > 0) {
-    salvarSessaoAnonima(t, mesa)
-    return
-  }
-  // Mesa explícita sem ?t= (ex: /pedido/4 ou /pedido?mesa=4): a resolução do
-  // tenant continua legado (RPC/fallback) — nada a persistir, e uma sessão
-  // antiga de outro contexto não pode vazar para esta mesa.
-  if (!isNaN(mesa) && mesa > 0) {
-    limparSessaoAnonima()
+  // FONTE ÚNICA (sessaoAnonima.ts): com ?t= e ?mesa= válidos, grava a sessão e
+  // os headers — e nada mais.
+  if (!registrarContextoAnonimoDaUrl(params.get('t'), isNaN(mesa) ? null : mesa)) {
+    // Mesa sem ?t= (placa legada): uma sessão antiga de outro contexto não
+    // pode vazar para esta mesa — limpa a sessão persistida (comportamento
+    // anterior preservado); os headers são registrados pelo /pedido.
+    if (!isNaN(mesa) && mesa > 0) {
+      limparSessaoAnonima()
+    }
   }
 }
 

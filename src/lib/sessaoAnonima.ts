@@ -93,6 +93,56 @@ export function restaurarHeadersAnonimos(): SessaoAnonima | null {
 }
 
 /**
+ * Ponto ÚNICO de registro do contexto anônimo vindo da URL (Etapa C — fonte
+ * única de verdade). Com ?t= (uuid) e ?mesa= (> 0) válidos, grava a sessão e
+ * registra os headers x-tenant/x-mesa — e NADA mais: nenhum redirect, nenhuma
+ * troca de rota, nenhum descarte de mesa. AnonSessionBoot chama ESTA função no
+ * boot (nunca os setters de globalHeaders diretos), de modo que a URL válida
+ * do QR só alimenta o contexto.
+ *
+ * Mesa válida sem ?t= (placa legada /pedido/4): registra só o header x-mesa —
+ * o tenant continua sendo resolvido depois pela RPC. Retorna true apenas
+ * quando o par completo (tenant + mesa) foi registrado.
+ */
+export function registrarContextoAnonimoDaUrl(
+  tenantId: string | null | undefined,
+  mesaNumero: number | null | undefined,
+): boolean {
+  const mesaOk = typeof mesaNumero === 'number' && !isNaN(mesaNumero) && mesaNumero > 0
+  if (mesaOk) {
+    setMesaAnonimaAtual(mesaNumero)
+  }
+  if (!mesaOk || !isUuidValido(tenantId)) return false
+  salvarSessaoAnonima(tenantId, mesaNumero)
+  setTenantAnonimoAtual(tenantId as string)
+  return true
+}
+
+/**
+ * Wrappers de registro usados pelos consumidores (PedidoOnline, MesaSelector)
+ * no caminho de RESOLUÇÃO do contexto (RPC/sessão) — registram/limpam apenas
+ * os headers, sem persistir sessão nem interferir em rota ou mesa corrente.
+ * Com a Etapa C, nenhum consumidor importa globalHeaders diretamente: a fonte
+ * única de verdade do contexto anônimo é este módulo.
+ */
+
+/** Registra (ou limpa, com null) o header x-mesa da sessão anônima. */
+export function definirMesaAnonima(mesa: number | null): void {
+  setMesaAnonimaAtual(mesa)
+}
+
+/** Registra (ou limpa, com null) o header x-tenant resolvido (RPC/sessão). */
+export function registrarTenantResolvido(tenantId: string | null): void {
+  setTenantAnonimoAtual(tenantId)
+}
+
+/** Limpa AMBOS os headers — usado na saída do /pedido (unmount). */
+export function limparHeadersAnonimos(): void {
+  setMesaAnonimaAtual(null)
+  setTenantAnonimoAtual(null)
+}
+
+/**
  * URL canônica do /pedido com o contexto completo da sessão
  * (/pedido?t=<uuid>&mesa=X). `mesaNumero` sobrepõe a mesa da sessão quando o
  * cliente está em outra mesa. Null sem sessão.

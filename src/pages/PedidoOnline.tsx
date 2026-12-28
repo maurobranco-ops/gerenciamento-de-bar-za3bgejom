@@ -27,7 +27,11 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase/client'
-import { setMesaAnonimaAtual, setTenantAnonimoAtual } from '@/lib/supabase/globalHeaders'
+import {
+  definirMesaAnonima,
+  limparHeadersAnonimos,
+  registrarTenantResolvido,
+} from '@/lib/sessaoAnonima'
 import { MenuItem, ProductCategory, TableRecord } from '@/types/bar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -55,7 +59,6 @@ import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/e
 import {
   isLoopAbortado,
   registrarRedirectAnonimo,
-  restaurarHeadersAnonimos,
   tenantDoContextoAnonimo,
 } from '@/lib/sessaoAnonima'
 import { MENSAGEM_LOOP_REDIRECT } from '@/components/AnonSessionBoot'
@@ -84,11 +87,14 @@ export default function PedidoOnline() {
   // Injeção síncrona dos headers x-mesa/x-tenant (antes dos efeitos dos
   // componentes filhos, ex.: MesaSelector) para as políticas RLS anon e as RPCs
   // resolverem o tenant pela mesa — vêm da URL ou da sessão persistida.
+  // Etapa C: o registro passa pela FONTE ÚNICA (sessaoAnonima.ts) — registra
+  // APENAS headers/sessão; com ?t= e ?mesa= válidos nada aqui interfere na
+  // rota, na mesa corrente ou no estado da tela.
   if (!isNaN(mesaParam) && mesaParam > 0) {
-    setMesaAnonimaAtual(mesaParam)
+    definirMesaAnonima(mesaParam)
   }
   if (tenantParam) {
-    setTenantAnonimoAtual(tenantParam)
+    registrarTenantResolvido(tenantParam)
   }
 
   const [mesaNum, setMesaNum] = useState<number>(!isNaN(mesaParam) ? mesaParam : 0)
@@ -181,17 +187,17 @@ export default function PedidoOnline() {
   useEffect(() => {
     let ativo = true
     if (!mesaParam || mesaParam <= 0 || isNaN(mesaParam)) {
-      setMesaAnonimaAtual(null)
+      definirMesaAnonima(null)
       return
     }
-    setMesaAnonimaAtual(mesaParam)
+    definirMesaAnonima(mesaParam)
     resolveTenantAnonimo(mesaParam, tenantParam).then((tenantId) => {
       if (!ativo) return
       if (tenantId) {
         setTenantIdMesa(tenantId)
         // Header x-tenant: as políticas anon de configuracoes_bar/mesas casam
         // tenant + mesa (novo QR) — sem ele o SELECT anon pode voltar vazio.
-        setTenantAnonimoAtual(tenantId)
+        registrarTenantResolvido(tenantId)
         // Atualiza a sessão local agora que o tenant ficou conhecido (o init
         // síncrono abaixo só conseguiu ler a chave legada)
         setAtendimentoAtivo(AtendimentoStorage.get(tenantId, mesaParam))
@@ -207,8 +213,7 @@ export default function PedidoOnline() {
     return () => {
       ativo = false
       // Saiu do /pedido: não envia mais os headers x-mesa/x-tenant em nenhuma requisição
-      setMesaAnonimaAtual(null)
-      setTenantAnonimoAtual(null)
+      limparHeadersAnonimos()
     }
   }, [mesaParam, tenantParam])
 
@@ -222,7 +227,7 @@ export default function PedidoOnline() {
         const tenantId = await resolveTenantAnonimo(mesaParam, tenantParam)
         if (!ativo) return
         if (tenantId) {
-          setTenantAnonimoAtual(tenantId)
+          registrarTenantResolvido(tenantId)
         }
       }
       // Anon no /pedido: envia o header x-mesa para a RLS resolver o tenant correto
@@ -556,8 +561,9 @@ export default function PedidoOnline() {
           // Usa o valor RETORNADO pela resolução (não o estado React, ainda null na 1ª execução)
           const tenantId = await resolveTenantAnonimo(mesaParam, tenantParam)
           // Registra mesa + tenant na sessão global ANTES de qualquer SELECT
-          setMesaAnonimaAtual(mesaParam)
-          setTenantAnonimoAtual(tenantId)
+          // (fonte única: sessaoAnonima.ts)
+          definirMesaAnonima(mesaParam)
+          registrarTenantResolvido(tenantId)
           if (tenantId) setTenantIdMesa(tenantId)
         }
         // Sem contexto anônimo válido (mesa sem tenant resolvido): a política RLS
