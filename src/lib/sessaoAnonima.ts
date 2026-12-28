@@ -143,6 +143,29 @@ export function limparHeadersAnonimos(): void {
 }
 
 /**
+ * DESCARTE do contexto inválido (vazamento 2): a sessão persistida que NÃO
+ * coincide com o par validado no banco sai de circulação de uma vez —
+ * sessionStorage + headers x-tenant/x-mesa. Depois disso a URL não traz
+ * ?t= e não há sessão: o /pedido cai na tela "Leia o QR Code da mesa".
+ */
+export function descartarContextoAnonimoInvalido(): void {
+  limparSessaoAnonima()
+  limparHeadersAnonimos()
+}
+
+/**
+ * VAZAMENTO 2 (v0.0.100): validação da sessão persistida contra o banco.
+ * Reexporta o validador (validacaoSessao.ts) para que os consumidores continuem
+ * importando TUDO do contexto anônimo desta fonte única (sessaoAnonima.ts).
+ *
+ * Regra: quando a URL não traz ?t=, o tenant da sessão persistida de visita
+ * anterior (que pode ser de OUTRO bar) não vence sozinho — a mesa da sessão
+ * tem de existir em EXATAMENTE um estabelecimento e coincidir com a sessão.
+ * Falhou → descartarContextoAnonimoInvalido() → tela 'Leia o QR Code da mesa'.
+ */
+export { validarSessaoAnonimaContraBanco } from '@/lib/validacaoSessao'
+
+/**
  * URL canônica do /pedido com o contexto completo da sessão
  * (/pedido?t=<uuid>&mesa=X). `mesaNumero` sobrepõe a mesa da sessão quando o
  * cliente está em outra mesa. Null sem sessão.

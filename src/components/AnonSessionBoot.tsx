@@ -2,11 +2,14 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { useEffect, useRef, useState } from 'react'
 import { ShieldAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { TelaLeiaQrCode } from '@/components/TelaLeiaQrCode'
 import {
+  descartarContextoAnonimoInvalido,
   limparSessaoAnonima,
   registrarContextoAnonimoDaUrl,
   restaurarHeadersAnonimos,
   urlPedidoDaSessao,
+  validarSessaoAnonimaContraBanco,
   registrarRedirectAnonimo,
   isLoopAbortado,
   onLoopAbortado,
@@ -49,6 +52,13 @@ function capturarDoBoot(): void {
  * e a sessão persistida o recomporia — e mesmo assim apenas de /pedido sem
  * search (quando a mesa da URL não é a da sessão) ou da raiz '/'.
  *
+ * VAZAMENTO 2 (v0.0.100): a sessão persistida de visita ANTERIOR (que pode ser
+ * de OUTRO estabelecimento) NUNCA resolve o contexto sozinha quando a URL não
+ * traz ?t=. Antes de restaurar headers ou redirecionar, a validação
+ * validarSessaoAnonimaContraBanco exige que a mesa da sessão exista em
+ * EXATAMENTE um estabelecimento e que esse estabelecimento seja o da sessão.
+ * Falhou → descartarContextoAnonimoInvalido() → a tela de leitura do QR.
+ *
  * GUARDA DE LOOP (Etapa B): todo redirect automático deste componente passa
  * pela guarda central em sessaoAnonima.ts (registrarRedirectAnonimo). Se mais
  * de um redirect para a MESMA URL ocorrer em segundos, a guarda aborta e este
@@ -60,6 +70,9 @@ export function AnonSessionBoot() {
   // Estado "loop abortado" espelhado do guarda central (sessaoAnonima.ts) para
   // re-render: a fonte de verdade é o módulo (sobrevive a remounts).
   const [loopAbortado, setLoopAbortado] = useState(isLoopAbortado())
+  // VAZAMENTO 2: "contexto inválido detectado" — bloqueia restauração/redirect
+  // (a fonte de verdade é o módulo; aqui é só o espelho para re-render).
+  const [contextoInvalido, setContextoInvalido] = useState(false)
   // Redirect pendente aprovado pela guarda (render-síncrono no mesmo commit).
   const redirectPendenteRef = useRef<string | null>(null)
   const [, forcarRender] = useState(0)
@@ -103,27 +116,52 @@ export function AnonSessionBoot() {
       return
     }
 
-    // URL sem ?t=: restaura headers da sessão persistida
-    const sessao = restaurarHeadersAnonimos()
-    if (!sessao) return
+    // VAZAMENTO 2: URL sem ?t=. A sessão persistida NUNCA decide sozinha:
+    // valida (t, mesa) no banco — mesa tem de existir em EXATAMENTE um
+    // estabelecimento E coincidir com a sessão. Falhou: descarta contexto.
+    let cancelado = false
+    validarSessaoAnonimaContraBanco()
+      .then((valida) => {
+        if (cancelado) return
+        if (!valida) {
+          setContextoInvalido(true)
+          return
+        }
+        // Sessão válida: restaura headers da sessão persistida
+        const sessao = restaurarHeadersAnonimos()
+        if (!sessao) return
 
-    // Se a URL já aponta exatamente para a mesa da sessão (com ?mesa= sem ?t=),
-    // NÃO redireciona: o /pedido já mostra a mesa certa — restaurar headers basta.
-    if (caminho === '/pedido' && !isNaN(mesaUrl) && mesaUrl > 0 && mesaUrl === sessao.mesaNumero) {
-      return
-    }
+        // Se a URL já aponta exatamente para a mesa da sessão (com ?mesa= sem
+        // ?t=), NÃO redireciona: o /pedido já mostra a mesa certa — restaurar
+        // headers basta.
+        if (
+          caminho === '/pedido' &&
+          !isNaN(mesaUrl) &&
+          mesaUrl > 0 &&
+          mesaUrl === sessao.mesaNumero
+        ) {
+          return
+        }
 
-    if (caminho === '/pedido' && !location.search) {
-      // Navegação derrubou o contexto da URL: volta para o canônico /pedido?t=…&mesa=…
-      agendarRedirect(urlPedidoDaSessao())
-      return
-    }
+        if (caminho === '/pedido' && !location.search) {
+          // Navegação derrubou o contexto da URL: volta para o canônico
+          // /pedido?t=…&mesa=…
+          agendarRedirect(urlPedidoDaSessao())
+          return
+        }
 
-    if (caminho === '/' && sessao.mesaNumero > 0) {
-      // O app caiu na raiz (troca de rota / preview) com uma sessão anônima
-      // completa (tenant + mesa): devolve ao /pedido do QR — sem isso o cliente
-      // vê o dashboard de login/logado em vez do próprio pedido em andamento.
-      agendarRedirect(urlPedidoDaSessao())
+        if (caminho === '/' && sessao.mesaNumero > 0) {
+          // O app caiu na raiz (troca de rota / preview) com uma sessão anônima
+          // completa (tenant + mesa): devolve ao /pedido do QR — sem isso o
+          // cliente vê o dashboard de login/logado em vez do próprio pedido.
+          agendarRedirect(urlPedidoDaSessao())
+        }
+      })
+      .catch(() => {
+        if (!cancelado) setContextoInvalido(true)
+      })
+    return () => {
+      cancelado = true
     }
     // searchParams entra nas deps: cada mudança de query reavalia a restauração
   }, [location.pathname, location.search, loopAbortado])
@@ -189,6 +227,13 @@ export function AnonSessionBoot() {
         </div>
       </div>
     )
+  }
+
+  // VAZAMENTO 2: contexto persistido inválido (sessão que não coincide com o
+  // banco, ou leitura sem resposta) — tela de leitura do QR; o /pedido por baixo
+  // fica inerte e nenhum header anônimo segue para o Supabase.
+  if (contextoInvalido) {
+    return <TelaLeiaQrCode />
   }
 
   if (
