@@ -155,23 +155,35 @@ export function MesaSelector({
   // Flag para disparar seleção automática por QR/parâmetro apenas uma vez
   const autoSelectTriggeredRef = React.useRef(false)
 
-  // Quando o usuário abre /pedido?mesa=X (ou lê QR Code com a URL com parâmetro),
-  // preenche o campo de digitação e aciona imediatamente o fluxo correspondente:
-  // - Se já for a comanda aberta deste aparelho => continua o atendimento
-  // - Se for mesa livre => abre direto o modal pedindo o nome do cliente!
+  // ETAPA A (anti-instabilidade): quando o cliente abre /pedido?mesa=X (QR Code),
+  // o campo de digitação é preenchido e o fluxo é conduzido UMA ÚNICA vez:
+  // - Se já for a comanda aberta deste aparelho (validada ao vivo no banco) =>
+  //   continua o atendimento (via attemptSelect/onContinuarAtendimento);
+  // - Se for mesa livre => abre o modal pedindo o nome do cliente;
+  // - Caso contrário (mesa ocupada por outros, ainda verificando, falha de rede)
+  //   NÃO há descarte nem reabertura em ciclo: apenas o campo fica preenchido e
+  //   o cliente decide (tentar de novo, digitar, ou tocar na mesa no grid).
   useEffect(() => {
     if (
       initialMesaParam &&
       initialMesaParam > 0 &&
       !loadingMesas &&
-      mesas.length > 0 &&
       !autoSelectTriggeredRef.current
     ) {
       autoSelectTriggeredRef.current = true
       setInputNumber(String(initialMesaParam))
-      attemptSelect(initialMesaParam)
+      // Auto-select só quando há dados suficientes para uma decisão clara:
+      //  - mesa do próprio aparelho (sessão valida no banco), OU
+      //  - lista de mesas carregada (mesa Livre -> modal de nome).
+      const stored = activeSession || AtendimentoStorage.get(tenantIdMesa, initialMesaParam)
+      const isMinhaMesa = stored && stored.mesaNumero === initialMesaParam && sessaoValidaNoBanco
+      if (isMinhaMesa || mesas.length > 0) {
+        attemptSelect(initialMesaParam)
+      }
     }
-  }, [initialMesaParam, loadingMesas, mesas])
+    // attemptSelect é estável o suficiente para este bloco one-shot por mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialMesaParam, loadingMesas, mesas, activeSession, sessaoValidaNoBanco, tenantIdMesa])
 
   // Verifica ao vivo no banco se a comanda/atendimento local ainda está aberto
   useEffect(() => {
@@ -245,6 +257,27 @@ export function MesaSelector({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSession, tenantIdMesa, initialMesaParam])
 
+  // ETAPA A (anti-instabilidade): a auto-seleção por QR deve reagir quando o
+  // banco confirma a sessão do aparelho DEPOIS do 1º disparo (o efeito de
+  // auto-select tem a flag one-shot e pode ter corrido antes da verificação
+  // ao vivo). Refaz a tentativa UMA vez quando sessaoValidaNoBanco vira true.
+  const autoSelectRetryRef = React.useRef(false)
+  useEffect(() => {
+    if (
+      sessaoValidaNoBanco &&
+      !autoSelectRetryRef.current &&
+      activeSession &&
+      initialMesaParam &&
+      initialMesaParam > 0 &&
+      activeSession.mesaNumero === initialMesaParam
+    ) {
+      autoSelectRetryRef.current = true
+      attemptSelect(initialMesaParam)
+    }
+    // attemptSelect é estável o suficiente para este disparo one-shot
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessaoValidaNoBanco, activeSession, initialMesaParam])
+
   // Mesas ordenadas por número
   const sortedMesas = [...mesas].sort((a, b) => a.numero - b.numero)
 
@@ -293,6 +326,10 @@ export function MesaSelector({
   }
 
   // Tenta selecionar mesa com validação de status
+  // ETAPA A (anti-instabilidade): a auto-seleção disparada pela URL (?mesa=X do
+  // QR) NÃO entra mais aqui automaticamente — ela é conduzida pelo bloco
+  // useEffect de auto-select logo abaixo (uma única vez), que só chama este
+  // método de forma controlada. Nada aqui descarta a mesa ativa.
   const attemptSelect = (num: number) => {
     if (onClearError) onClearError()
     setLocalError(null)

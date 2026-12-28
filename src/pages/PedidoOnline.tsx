@@ -86,12 +86,16 @@ export default function PedidoOnline() {
 
   const [mesaNum, setMesaNum] = useState<number>(!isNaN(mesaParam) ? mesaParam : 0)
 
-  // Sincroniza mesaNum caso a URL mude (ex: navegação externa ou popstate)
+  // Sincroniza mesaNum quando a URL traz uma mesa VÁLIDA (QR, restauração da
+  // sessão anônima, troca de mesa). A AUSÊNCIA de mesa na URL (parsed <= 0)
+  // NÃO descarta a mesa atual: sair da mesa é sempre decisão do cliente
+  // ("sair da mesa" / novo atendimento) ou resposta clara do banco — nunca um
+  // efeito automático de mudança de URL. (Etapa A da correção da instabilidade)
   useEffect(() => {
     const parsed = mesaNumero
       ? parseInt(mesaNumero, 10)
       : parseInt(searchParams.get('mesa') || '0', 10)
-    if (!isNaN(parsed)) {
+    if (!isNaN(parsed) && parsed > 0) {
       setMesaNum(parsed)
     }
   }, [mesaNumero, searchParams])
@@ -438,17 +442,18 @@ export default function PedidoOnline() {
                   description: 'A equipe do bar moveu sua comanda e consumo para esta nova mesa.',
                 })
                 return
-              } else {
-                // A mesa foi liberada/fechada e não há comanda ativa: limpa os dados antigos para não ver lixo
-                AtendimentoStorage.clear(tenantIdMesa, mesaParam)
-                setAtendimentoAtivo(null)
-                setDetalhesConta(null)
-                setTrackedItems([])
-                setActiveComandaId('')
-                setMesaNum(0)
-                navigate('/pedido', { replace: true })
-                return
               }
+              // Comanda encerrada/liberada (resposta CLARA do banco): limpa o
+              // atendimento local e volta ao seletor, mas SEM reescrever a URL
+              // — redirecionar aqui brigava com a sessão anônima restaurada
+              // (ciclo de remontagem). O cliente reabre a mesa quando quiser.
+              AtendimentoStorage.clear(tenantIdMesa, mesaParam)
+              setAtendimentoAtivo(null)
+              setDetalhesConta(null)
+              setTrackedItems([])
+              setActiveComandaId('')
+              setMesaNum(0)
+              return
             } catch (syncErr) {
               console.warn('Erro ao verificar possível transferência de mesa:', syncErr)
             }
@@ -466,19 +471,20 @@ export default function PedidoOnline() {
             setMesaBlockedError(
               `A Mesa ${mesaParam} não está disponível (${motivo}). Por favor, escolha uma mesa desocupada ou solicite auxílio ao garçom.`,
             )
-            setMesaNum(0)
+            // ETAPA A: sem descarte automático (mesaNum -> 0) aqui. A mesa
+            // bloqueada continua visível com o erro; sair é decisão do cliente.
           } else if (isMinhaMesa) {
             // Mesa é do cliente: garante que erros anteriores sejam limpos e o atendimento mantido
             setMesaBlockedError(null)
-          } else if (
-            currentMesa &&
-            currentMesa.status === 'Livre' &&
-            (!storedAtendimento || storedAtendimento.mesaNumero !== mesaParam)
-          ) {
-            // Acesso direto por link/QR a uma mesa livre sem atendimento prévio deste aparelho:
-            // Deve voltar ao seletor para que o cliente informe seu nome antes de iniciar!
-            setMesaNum(0)
           }
+          // ETAPA A: o antigo "mesa Livre sem atendimento prévio -> setMesaNum(0)"
+          // foi REMOVIDO — era o descarte automático que reabria o seletor em
+          // ciclo ao escanear o QR. O fluxo de nome do cliente continua sendo
+          // garantido pelo MesaSelector (modal de identificação) e pela RPC
+          // iniciar_atendimento_online.
+          // Obs.: a validação de disponibilidade da mesa Livre também roda no
+          // MesaSelector.attemptSelect (com erro local), então um QR para mesa
+          // ocupada por outros continua com resposta clara em vez de descarte.
         }
       }
     } catch (err) {
@@ -996,8 +1002,8 @@ export default function PedidoOnline() {
 
     const handlePopState = (e: PopStateEvent) => {
       // Se o cliente tentar voltar e estiver em uma mesa ativa, interrompe e abre confirmação
-      e.preventDefault()
-      // Empurra o estado novamente para reter a tela até confirmação
+      // ETAPA A: sem setMesaNum(0) automático no popstate — a saída da mesa só
+      // acontece no "Confirmar saída" do modal (executarSaidaMesa, ação do cliente).
       window.history.pushState({ inMesa: true, mesaNum }, '', window.location.href)
       setModalConfirmarSaidaOpen(true)
     }
