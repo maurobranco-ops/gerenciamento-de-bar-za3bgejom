@@ -301,6 +301,13 @@ export default function PedidoOnline() {
   const [nomeClienteInput, setNomeClienteInput] = useState('')
   const [salvandoNomeCliente, setSalvandoNomeCliente] = useState(false)
 
+  // Rede de segurança da abertura da mesa (a tela NUNCA fica vazia/preta):
+  // se em ~8s nenhuma condição da abertura resolveu (spinner, aviso de
+  // contexto, erro de mesa bloqueada ou modal do nome), entra a tela "Não foi
+  // possível abrir a mesa" com Recarregar / Escanear outro QR Code.
+  const [tempoAberturaEsgotado, setTempoAberturaEsgotado] = useState(false)
+  const [aberturaRetryCount, setAberturaRetryCount] = useState(0)
+
   // Estado do fluxo Pedir a Conta
   const [detalhesConta, setDetalhesConta] = useState<DetalhesContaMesa | null>(null)
   const [loadingDetalhesConta, setLoadingDetalhesConta] = useState(false)
@@ -330,8 +337,12 @@ export default function PedidoOnline() {
       detalhesConta?.statusConta === 'autorizada' ||
       detalhesConta?.statusConta === 'em_processamento_pix')
 
-  // Nome do cliente já conhecido (atendimento local salvo ou comanda aberta no banco)
-  const clienteNomeConhecido = Boolean(atendimentoAtivo?.clienteNome || detalhesConta?.clienteNome)
+  // Nome do cliente já conhecido SOMENTE pelo atendimento LOCAL deste aparelho
+  // (AtendimentoStorage). O clienteNome vindo do banco (detalhesConta) descreve
+  // a comanda da MESA — num segundo celular que escaneou o QR de uma mesa já
+  // ocupada ele existe sem atendimento local e NÃO pode suprimir o modal de
+  // identificação nem marcar este cliente como "conhecido" (bug da tela preta).
+  const clienteNomeConhecido = Boolean(atendimentoAtivo?.clienteNome)
   const mesaNoBanco = mesasBanco.find((m) => m.numero === mesaNum)
   const mesaDisponivelParaAbrir = !loadingMesas && (!mesaNoBanco || mesaNoBanco.status === 'Livre')
 
@@ -363,6 +374,20 @@ export default function PedidoOnline() {
     mesaDisponivelParaAbrir,
     isMesaFechada,
   ])
+
+  // Rede de segurança ~8s da abertura da mesa: se nada resolveu (modal aberto,
+  // aviso de contexto, mesa bloqueada — a tela de fallback só entra quando
+  // nenhuma delas está visível), mostra "Não foi possível abrir a mesa".
+  // aberturaRetryCount rearma o timer no "Tentar novamente" do aviso.
+  useEffect(() => {
+    if (mesaNum <= 0) {
+      setTempoAberturaEsgotado(false)
+      return
+    }
+    setTempoAberturaEsgotado(false)
+    const timer = window.setTimeout(() => setTempoAberturaEsgotado(true), 8000)
+    return () => window.clearTimeout(timer)
+  }, [mesaNum, aberturaRetryCount])
 
   const toggleSound = () => {
     setSoundEnabled((prev) => {
@@ -468,7 +493,15 @@ export default function PedidoOnline() {
         if (mesaParam > 0) {
           const currentMesa = mappedMesas.find((m) => m.numero === mesaParam)
           const storedAtendimento = AtendimentoStorage.get(tenantIdMesa, mesaParam)
-          const isMinhaMesa = storedAtendimento && storedAtendimento.mesaNumero === mesaParam
+          // "Minha mesa" exige atendimento local COM nome (comanda confirmada
+          // por este aparelho). Registro sem clienteNome é resíduo do fallback
+          // cmd-XX do AtendimentoStorage e NÃO torna a mesa "minha": o bloqueio
+          // por status vem da leitura de MESAS, independente de detalhesConta
+          // (que pode descrever a comanda de OUTRO aparelho).
+          const isMinhaMesa =
+            storedAtendimento &&
+            storedAtendimento.mesaNumero === mesaParam &&
+            Boolean(storedAtendimento.clienteNome)
 
           // VERIFICAÇÃO DE TRANSFERÊNCIA DE MESA:
           // Se o cliente tinha atendimento nesta mesa, mas a mesa no banco virou 'Livre',
@@ -1128,6 +1161,15 @@ export default function PedidoOnline() {
     })
   }
 
+  // "Tentar novamente" no aviso de contexto dentro da abertura da mesa: refaz a
+  // leitura de mesas e as RPCs de status/detalhes e rearma o timer de 8s.
+  const tentarNovamenteAbertura = () => {
+    setAberturaRetryCount((c) => c + 1)
+    fetchMesas()
+    fetchDetalhesConta(false)
+    fetchOrderStatus(false)
+  }
+
   // Confirma o nome do cliente e abre a mesa (RPC iniciar_atendimento_online):
   // caminho da abertura por QR quando não há atendimento local com nome.
   const handleConfirmarNomeCliente = async () => {
@@ -1314,19 +1356,38 @@ export default function PedidoOnline() {
   // REGRESSÃO v0.0.90: se a URL TEM ?t= e ?mesa= válidos, a mesa abre aqui
   // mesmo (modal do nome do cliente) — nunca mostra a tela de leitura.
   const urlComMesaValida = !isNaN(mesaParam) && mesaParam > 0
+  // Decisão de bloqueio da abertura: vem da leitura de MESAS (mesaNoBanco.status
+  // via fetchMesas/mesaBlockedError), com verificação em render como rede de
+  // segurança — a mesa ocupada por outro cliente bloqueia mesmo que o
+  // detalhesConta (comanda da mesa, possivelmente de outro aparelho) traga
+  // clienteNome "conhecido".
+  const mesaOcupadaPorOutro =
+    !loadingMesas &&
+    Boolean(mesaNoBanco && mesaNoBanco.status !== 'Livre' && !atendimentoAtivo?.clienteNome)
+  const motivoBloqueioMesa =
+    mesaBlockedError ||
+    (mesaOcupadaPorOutro
+      ? `A Mesa ${mesaNum} não está disponível (já está ocupada). Por favor, solicite auxílio ao garçom ou escaneie o QR Code de outra mesa.`
+      : null)
+  const aberturaSemResposta =
+    tempoAberturaEsgotado && !avisoContexto && !motivoBloqueioMesa && !modalNomeOpen
   // MESA NA URL SEM ATENDIMENTO INICIADO: renderiza APENAS o modal bloqueante
   // do nome — sem cardápio, sem navegação, sem carrinho. A comanda só nasce na
   // RPC iniciar_atendimento_online (confirmação do nome); até lá nada é
   // registrado, então não há cardápio utilizável por baixo.
   if (mesaNum > 0 && !atendimentoIniciado) {
-    // Mesa ocupada por outro cliente/aparelho (validação do banco): mensagem
-    // clara no lugar do modal — o modal do nome nunca abre nesse caso.
-    if (mesaBlockedError) {
+    // MESA NÃO DISPONÍVEL (ex.: segundo celular escaneou o QR de uma mesa já
+    // ocupada): decisão vem da leitura de MESAS (mesaNoBanco.status) — nunca
+    // de detalhesConta. Tela clara, nunca fundo escuro vazio.
+    if (motivoBloqueioMesa) {
       return (
-        <div className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex flex-col items-center justify-center gap-3 px-6 text-center">
+        <div
+          role="alert"
+          className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex flex-col items-center justify-center gap-3 px-6 text-center"
+        >
           <AlertCircle className="w-8 h-8 text-red-400" aria-hidden="true" />
           <h1 className="text-base font-black">Mesa não disponível</h1>
-          <p className="text-xs text-stone-400 max-w-xs">{mesaBlockedError}</p>
+          <p className="text-xs text-stone-400 max-w-xs">{motivoBloqueioMesa}</p>
           <Button
             onClick={sairDaMesaAntesDeAbrir}
             className="bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs h-10"
@@ -1336,17 +1397,89 @@ export default function PedidoOnline() {
         </div>
       )
     }
+    // Modal do nome aberto (mesa livre confirmada pelo banco): tela dedicada
+    // com o modal bloqueante — caminho normal do primeiro cliente.
+    if (modalNomeOpen) {
+      return (
+        <div className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex items-center justify-center px-4">
+          <ModalIdentificacaoCliente
+            open
+            mesaNum={mesaNum}
+            nome={nomeClienteInput}
+            onNomeChange={setNomeClienteInput}
+            onConfirmar={handleConfirmarNomeCliente}
+            onSairDaMesa={sairDaMesaAntesDeAbrir}
+            salvando={salvandoNomeCliente}
+          />
+        </div>
+      )
+    }
+    // Aviso de contexto anônimo (RPC respondeu com codigo): mensagem do aviso
+    // + "Tentar novamente" — visível, nunca fundo vazio.
+    if (avisoContexto) {
+      return (
+        <div
+          role="alert"
+          className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex flex-col items-center justify-center gap-3 px-6 text-center"
+        >
+          <AlertCircle className="w-8 h-8 text-red-400" aria-hidden="true" />
+          <h1 className="text-base font-black">Verificando sua mesa</h1>
+          <p className="text-xs text-stone-300 max-w-xs">{avisoContexto}</p>
+          <Button
+            onClick={tentarNovamenteAbertura}
+            className="bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs h-10"
+          >
+            <RefreshCw className="w-4 h-4 mr-1.5" aria-hidden="true" />
+            Tentar novamente
+          </Button>
+        </div>
+      )
+    }
+    // REDE DE SEGURANÇA (~8s): nenhuma condição da abertura resolveu —
+    // mensagem clara com saídas, nunca fundo escuro vazio.
+    if (aberturaSemResposta) {
+      return (
+        <div
+          role="alert"
+          className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex flex-col items-center justify-center gap-3 px-6 text-center"
+        >
+          <AlertCircle className="w-8 h-8 text-amber-400" aria-hidden="true" />
+          <h1 className="text-base font-black">Não foi possível abrir a mesa</h1>
+          <p className="text-xs text-stone-400 max-w-xs">
+            Não conseguimos confirmar a disponibilidade da Mesa {mesaNum}. Verifique sua conexão e
+            tente de novo ou escaneie o QR Code da sua mesa novamente.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Button
+              onClick={() => window.location.reload()}
+              className="bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs h-10"
+            >
+              Recarregar
+            </Button>
+            <Button
+              onClick={sairDaMesaAntesDeAbrir}
+              variant="outline"
+              className="bg-[#292524] border-[#44403C] text-stone-200 hover:bg-[#342D26] font-black text-xs h-10"
+            >
+              Escanear outro QR Code
+            </Button>
+          </div>
+        </div>
+      )
+    }
+    // Verificação em curso (leitura de mesas / detalhes da conta) ou espera da
+    // abertura: spinner visível — NUNCA um fundo escuro vazio com o modal
+    // fechado (bug do segundo celular na mesa ocupada).
     return (
-      <div className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex items-center justify-center px-4">
-        <ModalIdentificacaoCliente
-          open={modalNomeOpen}
-          mesaNum={mesaNum}
-          nome={nomeClienteInput}
-          onNomeChange={setNomeClienteInput}
-          onConfirmar={handleConfirmarNomeCliente}
-          onSairDaMesa={sairDaMesaAntesDeAbrir}
-          salvando={salvandoNomeCliente}
-        />
+      <div
+        role="status"
+        className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex flex-col items-center justify-center gap-3 px-6 text-center"
+      >
+        <Loader2 className="w-8 h-8 text-amber-500 animate-spin" aria-hidden="true" />
+        <h1 className="text-base font-black">Verificando disponibilidade da mesa...</h1>
+        <p className="text-xs text-stone-400 max-w-xs">
+          Abrindo a Mesa {mesaNum} — aguarde um instante.
+        </p>
       </div>
     )
   }
