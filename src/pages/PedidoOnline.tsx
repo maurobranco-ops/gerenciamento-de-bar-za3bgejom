@@ -307,6 +307,10 @@ export default function PedidoOnline() {
   // possível abrir a mesa" com Recarregar / Escanear outro QR Code.
   const [tempoAberturaEsgotado, setTempoAberturaEsgotado] = useState(false)
   const [aberturaRetryCount, setAberturaRetryCount] = useState(0)
+  // Mensagem do erro REAL da última verificação de disponibilidade (leitura de
+  // mesas): exibida na tela de timeout em vez do genérico "verifique sua
+  // conexão" — limpa quando uma verificação volta a ter sucesso.
+  const [erroVerificacaoMesa, setErroVerificacaoMesa] = useState<string | null>(null)
 
   // Estado do fluxo Pedir a Conta
   const [detalhesConta, setDetalhesConta] = useState<DetalhesContaMesa | null>(null)
@@ -533,13 +537,19 @@ export default function PedidoOnline() {
         }
         if (!data) {
           // Todas as tentativas falharam: o erro deixa de ser engolido —
-          // re-renderiza a tela de verificação com o cronômetro rearmado
-          // (mesmo efeito do "Tentar novamente"), dando às retentativas
-          // automáticas a chance de resolver dentro dos 8s.
+          // guarda a mensagem REAL do erro (exibida na tela de timeout em vez
+          // do genérico "verifique sua conexão") e re-renderiza a tela de
+          // verificação com o cronômetro rearmado (mesmo efeito do "Tentar
+          // novamente"), dando às retentativas automáticas a chance de resolver
+          // dentro dos 8s.
+          setErroVerificacaoMesa(
+            erroFinal || 'A leitura das mesas não retornou dados (resposta vazia do servidor).',
+          )
           setAberturaRetryCount((c) => c + 1)
           console.warn('Verificação de disponibilidade: mesas não carregaram.', erroFinal)
           return false
         }
+        setErroVerificacaoMesa(null)
         const mappedMesas: TableRecord[] = data.map((m: any) => ({
           id: m.id,
           numero: m.numero,
@@ -657,8 +667,11 @@ export default function PedidoOnline() {
         ultimoMesasOkRef.current = `${tenantIdMesa || tenantParam || ''}|${mesaParam}`
         return true
       } catch (err) {
-        // Exceção inesperada: erro deixa de ser engolido — rearma o cronômetro
-        // da abertura e devolve false para o chamador (Recarregar/retentativa).
+        // Exceção inesperada: erro deixa de ser engolido — guarda a mensagem
+        // real para a tela de timeout, rearma o cronômetro da abertura e
+        // devolve false para o chamador (Recarregar/retentativa).
+        const msgExcecao = err instanceof Error ? err.message : String(err)
+        setErroVerificacaoMesa(msgExcecao || 'Erro inesperado na verificação de disponibilidade.')
         console.warn('Erro ao carregar mesas:', err)
         setAberturaRetryCount((c) => c + 1)
         return false
@@ -1535,6 +1548,13 @@ export default function PedidoOnline() {
             Não conseguimos confirmar a disponibilidade da Mesa {mesaNum}. Verifique sua conexão e
             tente de novo ou escaneie o QR Code da sua mesa novamente.
           </p>
+          {/* Erro REAL capturado pela verificação de disponibilidade (leitura de
+              mesas) — nunca um genérico quando existe mensagem específica. */}
+          {erroVerificacaoMesa && (
+            <p className="text-xs text-red-300/90 max-w-xs break-words">
+              Detalhe do erro: {erroVerificacaoMesa}
+            </p>
+          )}
           <div className="flex flex-col sm:flex-row gap-2">
             <Button
               onClick={() => {
