@@ -1319,6 +1319,23 @@ export default function PedidoOnline() {
   // RPC iniciar_atendimento_online (confirmação do nome); até lá nada é
   // registrado, então não há cardápio utilizável por baixo.
   if (mesaNum > 0 && !atendimentoIniciado) {
+    // Mesa ocupada por outro cliente/aparelho (validação do banco): mensagem
+    // clara no lugar do modal — o modal do nome nunca abre nesse caso.
+    if (mesaBlockedError) {
+      return (
+        <div className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex flex-col items-center justify-center gap-3 px-6 text-center">
+          <AlertCircle className="w-8 h-8 text-red-400" aria-hidden="true" />
+          <h1 className="text-base font-black">Mesa não disponível</h1>
+          <p className="text-xs text-stone-400 max-w-xs">{mesaBlockedError}</p>
+          <Button
+            onClick={sairDaMesaAntesDeAbrir}
+            className="bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs h-10"
+          >
+            Escanear outro QR Code
+          </Button>
+        </div>
+      )
+    }
     return (
       <div className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex items-center justify-center px-4">
         <ModalIdentificacaoCliente
