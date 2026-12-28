@@ -3,19 +3,33 @@ import { registrarTenantDaMesa } from '@/lib/atendimentoStorage'
 import { tenantDoContextoAnonimo } from '@/lib/sessaoAnonima'
 
 /**
+ * Mensagem exibida quando o ?t= da URL (QR novo) aponta para um estabelecimento
+ * e a mesa pedida NÃO existe nele (v0.0.98 — correção do vazamento 1).
+ */
+export const MENSAGEM_MESA_OUTRO_ESTABELECIMENTO =
+  'Esta mesa não pertence a este estabelecimento. Escaneie o QR Code da mesa em que você está.'
+
+/**
  * Resolve o tenant (estabelecimento) de um cliente anônimo do pedido on-line.
  *
- * Fluxo preferencial (QR novo, gerado pelo PedidosOnlineManager): a URL traz
- * `?t=<uuid do estabelecimento>&mesa=X` e a RPC `tenant_do_pedido_anonimo`
- * é chamada com { p_tenant, p_mesa } — só retorna tenant quando a mesa X
- * existe NO estabelecimento t (m.tenant_id = p_tenant AND m.numero = p_mesa),
- * o que impede colisão de número de mesa entre estabelecimentos.
+ * ÚNICO caminho de resolução (v0.0.98 — correção do vazamento 1): o tenant vem
+ * SEMPRE do contexto anônimo — o `?t=<uuid>` da URL quando presente (QR novo) e,
+ * na falta dele, o tenant da sessão anônima persistida (sessaoAnonima.ts; QR lido
+ * antes que sobreviveu a navegações internas). A RPC `tenant_do_pedido_anonimo`
+ * é sempre chamada com { p_tenant, p_mesa } e só retorna o tenant quando a mesa X
+ * existe DENTRO desse estabelecimento (m.tenant_id = p_tenant AND m.numero =
+ * p_mesa) — uma mesa de outro estabelecimento NUNCA resolve aqui.
  *
- * Fallback (placas antigas, sem ?t=): chama com { p_mesa } — a RPC usa o
- * p_tenant nulo e devolve null quando o número existir em mais de um tenant.
+ * REMOVIDO: o fallback legado que, sem ?t=, inferia o tenant quando o número da
+ * mesa existia em um ÚNICO estabelecimento (leitura anon de `mesas` pelo header
+ * x-mesa, sem x-tenant). Era o caminho do vazamento entre tenants: uma URL do
+ * R Burguer com mesa 7-10 (número que só o Rachide Bar tem) resolvia o Rachide.
+ * Sem ?t= e sem sessão válida do mesmo contexto, não há resolução — o /pedido
+ * exibe a tela "Leia o QR Code da mesa".
  *
  * O resultado é cacheado por par (tenant, mesa) para evitar chamadas repetidas.
- * Retorna null quando a mesa é delivery/inválida (mesa 0) ou a RPC não resolver.
+ * Retorna null quando a mesa é delivery/inválida (mesa 0), quando não há
+ * contexto anônimo ou quando a mesa não pertence ao estabelecimento do contexto.
  */
 const cachePorPar = new Map<string, string>()
 const emVoo = new Map<string, Promise<string | null>>()
@@ -26,11 +40,12 @@ export async function resolveTenantAnonimo(
 ): Promise<string | null> {
   if (!mesa || mesa <= 0) return null
   // Só aceita o parâmetro ?t= se for um UUID válido (defesa contra URL adulterada);
-  // sem ?t= na URL, cai para o tenant da sessão anônima persistida (QR lido
-  // antes, que sobreviveu a navegações internas). Null em ambos → legado.
+  // sem ?t= na URL, cai para o tenant da sessão anônima persistida. Sem nenhum
+  // dos dois, NÃO há inferência entre estabelecimentos — retorna null.
   const tenantParam = tenantDoContextoAnonimo(tenantUrl)
+  if (!tenantParam) return null
 
-  const chaveCache = `${tenantParam || ''}::${mesa}`
+  const chaveCache = `${tenantParam}::${mesa}`
   const emCache = cachePorPar.get(chaveCache)
   if (emCache) {
     registrarTenantDaMesa(mesa, emCache)
@@ -42,43 +57,16 @@ export async function resolveTenantAnonimo(
 
   const promessa = (async () => {
     try {
-      // QR novo: p_tenant presente → RPC casa m.tenant_id = p_tenant AND m.numero = p_mesa.
-      // Placa antiga (sem ?t=): p_tenant nulo → comportamento legado da RPC.
-      const args: Record<string, unknown> = tenantParam
-        ? { p_tenant: tenantParam, p_mesa: mesa }
-        : { p_mesa: mesa }
-      const { data, error } = await (supabase.rpc as any)('tenant_do_pedido_anonimo', args)
+      // O tenant do contexto é OBRIGATÓRIO: a RPC casa m.tenant_id = p_tenant
+      // AND m.numero = p_mesa — mesa de outro estabelecimento devolve null.
+      const { data, error } = await (supabase.rpc as any)('tenant_do_pedido_anonimo', {
+        p_tenant: tenantParam,
+        p_mesa: mesa,
+      })
       if (error) {
         console.warn('tenant_do_pedido_anonimo falhou para a mesa', mesa, ':', error)
       }
-      let tenantId = (typeof data === 'string' ? data : null) || null
-
-      // Fallback legado (placa antiga, sem ?t=): a RPC não resolve sem p_tenant
-      // (proteção multi-tenant). A política anon de mesas, porém, aceita ler a
-      // mesa pelo header x-mesa quando x-tenant está ausente — usamos essa
-      // leitura para descobrir o tenant, MAS só quando o número de mesa existe
-      // em um ÚNICO estabelecimento (ambíguo → null, mesma proteção da RPC).
-      if (!tenantId && !tenantParam) {
-        try {
-          const { data: mesasRows } = await (supabase as any)
-            .from('mesas')
-            .select('tenant_id')
-            .eq('numero', mesa)
-            .limit(2)
-          const tenants = Array.from(
-            new Set(
-              ((mesasRows as Array<{ tenant_id: string }> | null) || [])
-                .map((r) => r.tenant_id)
-                .filter(Boolean),
-            ),
-          )
-          if (tenants.length === 1) {
-            tenantId = tenants[0]
-          }
-        } catch (e) {
-          console.warn('Fallback de tenant pela mesa', mesa, 'falhou:', e)
-        }
-      }
+      const tenantId = (typeof data === 'string' ? data : null) || null
 
       if (tenantId) {
         cachePorPar.set(chaveCache, tenantId)
