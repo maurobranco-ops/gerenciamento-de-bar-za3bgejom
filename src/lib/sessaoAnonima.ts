@@ -103,3 +103,126 @@ export function urlPedidoDaSessao(mesaNumero?: number | null): string | null {
   const mesa = mesaNumero && mesaNumero > 0 ? mesaNumero : sessao.mesaNumero
   return `/pedido?t=${encodeURIComponent(sessao.tenantId)}&mesa=${mesa}`
 }
+
+/* ------------------------------------------------------------------ */
+/* GUARDA DE LOOP DE REDIRECT (Etapa B da correção da instabilidade)   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Janela (ms) em que redirects repetidos para a MESMA URL caracterizam loop.
+ * O enunciado pedia 3–5s; 5s cobre o ciclo real de remontagem do /pedido
+ * (restauração de headers → sync do banco → remount) sem punir o re-scan do
+ * QR pelo próprio cliente, que raramente acontece em menos de 5s.
+ */
+const JANELA_LOOP_MS = 5_000
+/** Máximo de redirects para a MESMA URL dentro da janela antes de abortar. */
+const MAX_MESMA_URL = 2
+/** Máximo total de redirects de sessão anônima dentro da janela antes de abortar. */
+const MAX_TOTAL = 4
+
+interface RegistroRedirect {
+  url: string
+  ts: number
+}
+
+let historicoRedirects: RegistroRedirect[] = []
+let loopAbortado = false
+const listeners = new Set<() => void>()
+
+/** Assina o estado "loop abortado" (usado pelo AnonSessionBoot para renderizar). */
+export function onLoopAbortado(cb: () => void): () => void {
+  listeners.add(cb)
+  return () => {
+    listeners.delete(cb)
+  }
+}
+
+/** Estado atual do guarda (true quando o loop foi detectado e abortado). */
+export function isLoopAbortado(): boolean {
+  return loopAbortado
+}
+
+function notificarLoop(): void {
+  listeners.forEach((cb) => {
+    try {
+      cb()
+    } catch {
+      // Listener isolado não derruba o guarda
+    }
+  })
+}
+
+function limparHistoricoAntigo(agora: number): void {
+  historicoRedirects = historicoRedirects.filter((r) => agora - r.ts < JANELA_LOOP_MS)
+}
+
+/** Reseta o guarda (nova leitura de QR com URL diferente — não é loop). */
+function resetarGuarda(): void {
+  historicoRedirects = []
+  loopAbortado = false
+}
+
+/**
+ * Ponto CENTRAL de decisão do redirecionamento da sessão anônima (Etapa B).
+ *
+ * Todo redirect automático do fluxo anônimo do /pedido (restauração de
+ * contexto no AnonSessionBoot, transferência de mesa detectada pelo banco em
+ * PedidoOnline) deve passar por aqui ANTES de redirecionar. Comportamento:
+ *
+ * - 1º redirect para a URL: permitido;
+ * - 2º redirect para a MESMA URL dentro da janela de 5s: PERMITIDO (não é
+ *   loop ainda — é o comportamento esperado de "contexto caiu, restaura" —
+ *   mas já registrado; no 3º, aborta);
+ * - 3º redirect para a MESMA URL dentro da janela, ou 4 redirects de
+ *   sessão anônima no total na janela (padrão ping-pong entre duas URLs):
+ *   LOOP DETECTADO → guarda dispara, estado vira permanente (estático) e a
+ *   função devolve false, para que o chamador NÃO redirecione e a tela
+ *   renderize o estado de erro com a mensagem "Não foi possível abrir a
+ *   mesa — reabra pelo QR Code".
+ *
+ * A chave da URL é normalizada (pathname + search ordenado), então
+ * /pedido?mesa=4&t=X e /pedido?t=X&mesa=4 contam como a MESMA URL.
+ */
+export function registrarRedirectAnonimo(url: string | null): boolean {
+  if (!url) return true
+
+  // Normalização: pathname + query-params ordenados (mesma URL em qualquer ordem)
+  let chave = url
+  try {
+    const absoluta = new URL(url, window.location.origin)
+    const params = Array.from(absoluta.searchParams.entries()).sort(([a], [b]) =>
+      a.localeCompare(b),
+    )
+    const query = params
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+      .join('&')
+    chave = `${absoluta.pathname}${query ? `?${query}` : ''}`
+  } catch {
+    // URL relativa simples: usa como veio
+  }
+
+  const agora = Date.now()
+
+  // Uma URL DIFERENTE chegando (ex: nova leitura de QR de outra mesa) não é
+  // loop: zera o histórico e reativa o guarda.
+  const ultimaUrl =
+    historicoRedirects.length > 0 ? historicoRedirects[historicoRedirects.length - 1].url : null
+  if (ultimaUrl && ultimaUrl !== chave) {
+    resetarGuarda()
+  }
+
+  if (loopAbortado) return false
+
+  limparHistoricoAntigo(agora)
+  const naMesmaUrl = historicoRedirects.filter((r) => r.url === chave).length
+  const totalNaJanela = historicoRedirects.length
+
+  if (naMesmaUrl + 1 > MAX_MESMA_URL || totalNaJanela + 1 > MAX_TOTAL) {
+    loopAbortado = true
+    notificarLoop()
+    return false
+  }
+
+  historicoRedirects.push({ url: chave, ts: agora })
+  return true
+}

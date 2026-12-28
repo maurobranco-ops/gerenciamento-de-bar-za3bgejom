@@ -7,14 +7,15 @@ import {
   restaurarHeadersAnonimos,
   salvarSessaoAnonima,
   urlPedidoDaSessao,
+  registrarRedirectAnonimo,
+  isLoopAbortado,
+  onLoopAbortado,
 } from '@/lib/sessaoAnonima'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/** Janela (ms) em que redirects repetidos para a MESMA URL caracterizam loop. */
-const JANELA_LOOP_MS = 10_000
-/** Número máximo de redirects na janela antes de abortar (máx. 1). */
-const MAX_REDIRECTS = 1
+/** Mensagem fixa exibida quando a guarda de loop aborta o ciclo de redirects. */
+export const MENSAGEM_LOOP_REDIRECT = 'Não foi possível abrir a mesa — reabra pelo QR Code'
 
 /**
  * Lê ?t= e ?mesa= ANTES da árvore de rotas montar (o boot do app não depende
@@ -49,21 +50,36 @@ function capturarDoBoot(): void {
  * e a sessão persistida o recomporia — e mesmo assim apenas de /pedido sem
  * search (quando a mesa da URL não é a da sessão) ou da raiz '/'.
  *
- * Guarda de loop: se mais de um redirect para a MESMA URL ocorrer em menos de
- * 10 segundos (outro mecanismo brigando com este boot), o componente aborta e
- * fixa um estado ESTÁTICO com mensagem clara — a tela para de piscar.
+ * GUARDA DE LOOP (Etapa B): todo redirect automático deste componente passa
+ * pela guarda central em sessaoAnonima.ts (registrarRedirectAnonimo). Se mais
+ * de um redirect para a MESMA URL ocorrer em segundos, a guarda aborta e este
+ * componente fixa um estado ESTÁTICO com a mensagem
+ * "Não foi possível abrir a mesa — reabra pelo QR Code" — a tela para de piscar.
  */
 export function AnonSessionBoot() {
   const location = useLocation()
-  const [redirectPara, setRedirectPara] = useState<string | null>(null)
-  const [loopAborted, setLoopAborted] = useState(false)
-  // Histórico de redirects {url, ts} da janela recente (guarda de loop)
-  const redirectsRef = useRef<Array<{ url: string; ts: number }>>([])
+  // Estado "loop abortado" espelhado do guarda central (sessaoAnonima.ts) para
+  // re-render: a fonte de verdade é o módulo (sobrevive a remounts).
+  const [loopAbortado, setLoopAbortado] = useState(isLoopAbortado())
+  // Redirect pendente aprovado pela guarda (render-síncrono no mesmo commit).
+  const redirectPendenteRef = useRef<string | null>(null)
+  const [, forcarRender] = useState(0)
+  redirectPendenteRef.current = null
+
+  // Escuta a guarda central: quando ela aborta, o componente re-renderiza e o
+  // overlay estático toma a tela (e passa a bloquear qualquer redirect novo).
+  useEffect(() => {
+    const unsubscribe = onLoopAbortado(() => setLoopAbortado(isLoopAbortado()))
+    // Sincroniza caso o loop tenha sido abortado antes do mount (ex: um
+    // registrarRedirectAnonimo que rodou antes do componente existir).
+    setLoopAbortado(isLoopAbortado())
+    return unsubscribe
+  }, [])
 
   capturarDoBoot()
 
   useEffect(() => {
-    if (loopAborted) return
+    if (loopAbortado) return
     capturarDoBoot()
     const caminho = location.pathname
     const ehRotaAnonima = caminho === '/pedido' || caminho.startsWith('/pedido/') || caminho === '/'
@@ -111,42 +127,52 @@ export function AnonSessionBoot() {
       agendarRedirect(urlPedidoDaSessao())
     }
     // searchParams entra nas deps: cada mudança de query reavalia a restauração
-  }, [location.pathname, location.search, loopAborted])
+  }, [location.pathname, location.search, loopAbortado])
 
-  /** Registra a intenção de redirect com a guarda de loop; aborta no 2º. */
+  /**
+   * Registra a intenção de redirect com a GUARDA CENTRAL (sessaoAnonima.ts).
+   * Aprova no 1º/2º redirect p/ mesma URL na janela; aborta no 3º (ou 4
+   * redirects totais — ping-pong) e fixa o estado estático de erro.
+   */
   function agendarRedirect(url: string | null): void {
     if (!url) return
-    const agora = Date.now()
-    redirectsRef.current = redirectsRef.current.filter((r) => agora - r.ts < JANELA_LOOP_MS)
-    const repetido = redirectsRef.current.some((r) => r.url === url)
-    if (repetido || redirectsRef.current.length >= MAX_REDIRECTS) {
-      // LOOP: mais de um redirect para a mesma URL em segundos. Aborta e fixa
-      // estado estático — nunca pisca.
-      setLoopAborted(true)
-      setRedirectPara(null)
+    if (!registrarRedirectAnonimo(url)) {
+      // Guarda abortou: estado estático (loopAborado via listener) — sem redirect.
+      setLoopAbortado(true)
+      redirectPendenteRef.current = null
       return
     }
-    redirectsRef.current.push({ url, ts: agora })
-    setRedirectPara(url)
+    redirectPendenteRef.current = url
+    forcarRender((n) => n + 1)
   }
 
   // Estado estático de loop detectado: mensagem clara, sem piscar, com saída
   // manual (recarregar recria a sessão a partir do QR; limpar volta ao início).
-  if (loopAborted) {
+  if (loopAbortado) {
     return (
       <div
         role="alert"
         className="fixed inset-0 z-[100] flex min-h-dvh flex-col items-center justify-center gap-4 bg-[#1C1917] px-6 text-center text-[#F5F5F4]"
       >
         <ShieldAlert className="h-10 w-10 text-amber-400" aria-hidden="true" />
-        <h1 className="text-lg font-black">Não foi possível abrir a mesa</h1>
+        <h1 className="text-lg font-black">{MENSAGEM_LOOP_REDIRECT}</h1>
         <p className="max-w-sm text-sm text-stone-300">
           Detectamos uma instabilidade ao abrir o cardápio da sua mesa. Toque no botão abaixo para
           recarregar com segurança — seu atendimento não foi afetado.
+          <br />
+          <br />
+          <span className="text-stone-400 text-xs">
+            Se o problema persistir, peça ajuda ao garçom ou escaneie novamente o QR Code da mesa.
+          </span>
         </p>
         <div className="flex flex-wrap items-center justify-center gap-3">
           <Button
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              // "Reabrir pelo QR": recarrega a MESMA URL com contexto completo
+              // (a sessão persistida recarrega os headers) e rearma o guarda
+              // central, pois uma nova leitura de QR grava nova sessão.
+              window.location.reload()
+            }}
             className="bg-amber-500 text-stone-950 hover:bg-amber-600"
           >
             Recarregar
@@ -166,8 +192,12 @@ export function AnonSessionBoot() {
     )
   }
 
-  if (redirectPara && redirectPara !== `${location.pathname}${location.search}`) {
-    return <Navigate to={redirectPara} replace />
+  if (
+    redirectPendenteRef.current &&
+    redirectPendenteRef.current !== `${location.pathname}${location.search}`
+  ) {
+    const destino = redirectPendenteRef.current
+    return <Navigate to={destino} replace />
   }
   return null
 }

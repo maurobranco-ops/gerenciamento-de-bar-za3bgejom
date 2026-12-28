@@ -24,6 +24,7 @@ import {
   Utensils,
   ArrowLeft,
   RefreshCw,
+  ShieldAlert,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase/client'
 import { setMesaAnonimaAtual, setTenantAnonimoAtual } from '@/lib/supabase/globalHeaders'
@@ -51,7 +52,13 @@ import { AtendimentoStorage, AtendimentoAtivoLocal } from '@/lib/atendimentoStor
 import { resolveTenantAnonimo } from '@/lib/tenantAnonimo'
 import { generatePixBRCode, isPixConfigured } from '@/lib/pix'
 import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/errosPedido'
-import { restaurarHeadersAnonimos, tenantDoContextoAnonimo } from '@/lib/sessaoAnonima'
+import {
+  isLoopAbortado,
+  registrarRedirectAnonimo,
+  restaurarHeadersAnonimos,
+  tenantDoContextoAnonimo,
+} from '@/lib/sessaoAnonima'
+import { MENSAGEM_LOOP_REDIRECT } from '@/components/AnonSessionBoot'
 
 interface CartItem {
   product: MenuItem
@@ -425,6 +432,15 @@ export default function PedidoOnline() {
                 .maybeSingle()
 
               if (cmdTransferida && cmdTransferida.mesa_numero !== mesaParam) {
+                // Guarda de loop (Etapa B): todo redirect automático do fluxo
+                // anônimo passa pela guarda central — transferência de mesa é um
+                // evento raro (ação do Caixa/Garçom), então na prática o 1º
+                // redirect sempre é aprovado; se algum mecanismo tentar repetir
+                // em janela curta, a guarda aborta e o cliente vê o estado
+                // estático em vez de piscar.
+                if (!registrarRedirectAnonimo(`/pedido/${cmdTransferida.mesa_numero}`)) {
+                  return
+                }
                 // A equipe transferiu a mesa do cliente! Atualiza o armazenamento local para a nova mesa
                 AtendimentoStorage.set(tenantIdMesa, {
                   mesaNumero: cmdTransferida.mesa_numero,
@@ -1130,6 +1146,32 @@ export default function PedidoOnline() {
         description: 'Recebimento simulado confirmado. Obrigado pela preferência!',
       })
     }, 2000)
+  }
+
+  // Guarda de loop (Etapa B): se a guarda central abortou um ciclo de redirects
+  // anônimos, a tela fica ESTÁTICA com a mensagem clara — nunca pisca. Fica
+  // DEPOIS de todos os hooks (regra dos hooks) e cobre as duas telas (seletor
+  // e cardápio), pois qualquer uma delas pode estar presa no ciclo.
+  if (isLoopAbortado()) {
+    return (
+      <div
+        role="alert"
+        className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex flex-col items-center justify-center gap-4 px-6 text-center"
+      >
+        <ShieldAlert className="h-10 w-10 text-amber-400" aria-hidden="true" />
+        <h1 className="text-lg font-black">{MENSAGEM_LOOP_REDIRECT}</h1>
+        <p className="max-w-sm text-sm text-stone-300">
+          Detectamos uma instabilidade ao abrir o cardápio da sua mesa. Toque no botão abaixo para
+          recarregar com segurança — seu atendimento não foi afetado.
+        </p>
+        <Button
+          onClick={() => window.location.reload()}
+          className="bg-amber-500 text-stone-950 hover:bg-amber-600"
+        >
+          Recarregar
+        </Button>
+      </div>
+    )
   }
 
   // Se nenhuma mesa estiver selecionada ou se a mesa atual tiver sido bloqueada, exibe a tela de Seleção de Mesa
