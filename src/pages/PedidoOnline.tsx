@@ -40,7 +40,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { QRCodeSVG } from '@/components/QRCodeSVG'
-import { MesaSelector } from '@/components/MesaSelector'
+import { TelaLeiaQrCode } from '@/components/TelaLeiaQrCode'
 import { PainelPedirContaCliente } from '@/components/PainelPedirContaCliente'
 import { TotalizacaoConsumoMesa } from '@/components/TotalizacaoConsumoMesa'
 import { TelaAgradecimentoMesaFechada } from '@/components/TelaAgradecimentoMesaFechada'
@@ -501,7 +501,7 @@ export default function PedidoOnline() {
           // ETAPA A: o antigo "mesa Livre sem atendimento prévio -> setMesaNum(0)"
           // foi REMOVIDO — era o descarte automático que reabria o seletor em
           // ciclo ao escanear o QR. O fluxo de nome do cliente continua sendo
-          // garantido pelo MesaSelector (modal de identificação) e pela RPC
+          // garantido pelo modal de identificação e pela RPC
           // iniciar_atendimento_online.
           // Obs.: a validação de disponibilidade da mesa Livre também roda no
           // MesaSelector.attemptSelect (com erro local), então um QR para mesa
@@ -874,7 +874,7 @@ export default function PedidoOnline() {
     }
   }
 
-  // Novo atendimento pós-fechamento (limpa comanda antiga do storage e abre seletor)
+  // Novo atendimento pós-fechamento (limpa comanda antiga do storage e leva à tela do QR Code)
   const handleIniciarNovoAtendimentoPosFechamento = () => {
     AtendimentoStorage.clear(tenantIdMesa, mesaNum)
     try {
@@ -892,7 +892,7 @@ export default function PedidoOnline() {
     navigate('/pedido', { replace: true })
     toast({
       title: 'Atendimento anterior finalizado',
-      description: 'Escolha uma nova mesa desocupada para iniciar um novo atendimento.',
+      description: 'Para iniciar um novo atendimento, escaneie o QR Code da mesa em que você está.',
     })
   }
 
@@ -1042,11 +1042,11 @@ export default function PedidoOnline() {
     setModalConfirmarSaidaOpen(false)
     setMesaBlockedError(null)
     setMesaNum(0)
-    setAtendimentoAtivo(AtendimentoStorage.get(tenantIdMesa, mesaNum))
     navigate('/pedido', { replace: true })
     toast({
       title: `Atendimento na Mesa ${mesaNum} permanece aberto`,
-      description: 'Você pode voltar a qualquer momento selecionando "Continuar meu atendimento".',
+      description:
+        'Para voltar, escaneie novamente o QR Code da sua mesa — seu consumo continua salvo.',
     })
   }
 
@@ -1180,35 +1180,12 @@ export default function PedidoOnline() {
     )
   }
 
-  // Se nenhuma mesa estiver selecionada ou se a mesa atual tiver sido bloqueada, exibe a tela de Seleção de Mesa
+  // Cliente anônimo sem mesa na URL: SEM seletor de mesas (nem lista, nem
+  // digitação de número) — a entrada é exclusiva pela leitura do QR Code da
+  // mesa (decisão do usuário). A tela abaixo também é o destino de "sair da
+  // mesa" e do novo atendimento pós-fechamento (ambos navegam para /pedido).
   if (mesaNum <= 0) {
-    return (
-      <MesaSelector
-        mesas={mesasBanco}
-        loadingMesas={loadingMesas}
-        errorBanner={mesaBlockedError}
-        atendimentoAtivo={atendimentoAtivo}
-        initialMesaParam={mesaParam > 0 ? mesaParam : undefined}
-        onClearError={() => setMesaBlockedError(null)}
-        onContinuarAtendimento={(num) => {
-          setMesaBlockedError(null)
-          setMesaNum(num)
-          navigate(`/pedido/${num}`, { replace: true })
-          toast({
-            title: `Bem-vindo de volta à Mesa ${num}!`,
-            description: 'Seu atendimento, consumo e pedidos continuam intactos.',
-          })
-        }}
-        onSelectMesa={(num) => {
-          setMesaBlockedError(null)
-          setDetalhesConta(null)
-          setTrackedItems([])
-          setMesaNum(num)
-          setAtendimentoAtivo(AtendimentoStorage.get(tenantIdMesa, num))
-          navigate(`/pedido/${num}`, { replace: true })
-        }}
-      />
-    )
+    return <TelaLeiaQrCode />
   }
 
   return (

@@ -184,7 +184,7 @@ export function AnonSessionBoot() {
               window.location.assign('/pedido')
             }}
           >
-            Escolher outra mesa
+            Voltar ao início
           </Button>
         </div>
       </div>
