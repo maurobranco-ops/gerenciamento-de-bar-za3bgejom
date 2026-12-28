@@ -54,7 +54,11 @@ import {
 import { DetalhesContaMesa, PaymentMethod } from '@/types/bar'
 import { BarService } from '@/services/barService'
 import { SoundEffects } from '@/lib/soundEffects'
-import { AtendimentoStorage, AtendimentoAtivoLocal } from '@/lib/atendimentoStorage'
+import {
+  AtendimentoStorage,
+  AtendimentoAtivoLocal,
+  migrarAtendimentoLegado,
+} from '@/lib/atendimentoStorage'
 import { resolveTenantAnonimo } from '@/lib/tenantAnonimo'
 import { generatePixBRCode, isPixConfigured } from '@/lib/pix'
 import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/errosPedido'
@@ -193,16 +197,20 @@ export default function PedidoOnline() {
       return
     }
     definirMesaAnonima(mesaParam)
-    resolveTenantAnonimo(mesaParam, tenantParam).then((tenantId) => {
+    resolveTenantAnonimo(mesaParam, tenantParam).then(async (tenantId) => {
       if (!ativo) return
       if (tenantId) {
         setTenantIdMesa(tenantId)
         // Header x-tenant: as políticas anon de configuracoes_bar/mesas casam
         // tenant + mesa (novo QR) — sem ele o SELECT anon pode voltar vazio.
         registrarTenantResolvido(tenantId)
-        // Atualiza a sessão local agora que o tenant ficou conhecido (o init
-        // síncrono abaixo só conseguiu ler a chave legada)
-        setAtendimentoAtivo(AtendimentoStorage.get(tenantId, mesaParam))
+        // Vazamento 3 (v0.0.99): o atendimento local nunca é resolvido apenas
+        // pelo número da mesa — a chave legada (sem tenant) só entra em cena
+        // na migração ÚNICA, com prova ao vivo no banco de que a comanda existe
+        // SOB ESTE tenant e nesta mesa; caso contrário é descartada sem uso.
+        const migrado = await migrarAtendimentoLegado(tenantId, mesaParam)
+        if (!ativo) return
+        setAtendimentoAtivo(migrado || AtendimentoStorage.get(tenantId, mesaParam))
         setActiveComandaId(AtendimentoStorage.getComandaIdForMesa(tenantId, mesaParam))
       } else {
         // Não resolveu (mesa ambígua entre tenants ou RPC indisponível): sem
@@ -270,13 +278,10 @@ export default function PedidoOnline() {
   // Acompanhamento do status do pedido em tempo real
   const [trackedItems, setTrackedItems] = useState<TrackedOrderItem[]>([])
   const [activeComandaId, setActiveComandaId] = useState<string>(() => {
-    // Init síncrono: sem tenant resolvido ainda (RPC é async) — lê da chave legada
-    // primeiro e é atualizado quando o RPC resolve o tenant (useEffect acima).
-    return (
-      AtendimentoStorage.getComandaIdForMesa(null, mesaParam || 0) ||
-      localStorage.getItem(`rachide_active_cmd_mesa_${mesaParam || 0}`) ||
-      ''
-    )
+    // Init síncrono: sem tenant resolvido ainda (RPC é async) — sem leitura de
+    // chave legada (vazamento 3, v0.0.99): sem tenant não há valor a exibir.
+    // Atualizado quando o RPC resolve o tenant (useEffect acima).
+    return ''
   })
   const [trackingLoading, setTrackingLoading] = useState(false)
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
@@ -286,9 +291,10 @@ export default function PedidoOnline() {
 
   // Estado da sessão local ativa de atendimento
   const [atendimentoAtivo, setAtendimentoAtivo] = useState<AtendimentoAtivoLocal | null>(() => {
-    // Init síncrono sem tenant: o storage só lê a chave legada (migração one-time);
-    // reavaliado quando o RPC resolve o tenant da mesa.
-    return AtendimentoStorage.get(null, mesaParam || 0)
+    // Init síncrono sem tenant: NÃO lê nada (a chave legada sem tenant nunca é
+    // consultada — vazamento 3, v0.0.99); reavaliado quando o RPC resolve o
+    // tenant da mesa (migração única incluída).
+    return null
   })
 
   // Modal de confirmação ao sair da tela da mesa (voltar para o início)
@@ -1061,7 +1067,8 @@ export default function PedidoOnline() {
     AtendimentoStorage.clear(tenantIdMesa, mesaNum)
     try {
       localStorage.removeItem(`rachide_cart_mesa_${mesaNum}`)
-      localStorage.removeItem(`rachide_active_cmd_mesa_${mesaNum}`)
+      // A chave legada rachide_active_cmd_mesa_X é removida pelo próprio
+      // AtendimentoStorage.clear (vazamento 3, v0.0.99)
     } catch {
       /* ignore */
     }
