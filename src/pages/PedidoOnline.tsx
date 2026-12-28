@@ -325,6 +325,14 @@ export default function PedidoOnline() {
   // 4s) e é limpo quando a RPC volta a responder com dados.
   const [avisoContexto, setAvisoContexto] = useState<string | null>(null)
 
+  // Controle de refetch da verificação de disponibilidade (mesma mecânica do
+  // cardápio): guarda o contexto de headers (tenant|mesa) da última leitura de
+  // mesas bem-sucedida e as verificações em voo — permite refazer a verificação
+  // automaticamente quando o contexto anônimo resolver/reescrever os headers
+  // x-tenant/x-mesa (gatilho do fetchMenu) e deduplica chamadas paralelas.
+  const ultimoMesasOkRef = React.useRef<string | null>(null)
+  const mesasEmVooRef = React.useRef<Set<string>>(new Set())
+
   // Estado de fechamento final da comanda
   const isMesaFechada =
     !isDelivery &&
@@ -469,16 +477,69 @@ export default function PedidoOnline() {
     }
   }
 
-  // Carrega lista de mesas do banco para validação de status em tempo real
-  const fetchMesas = React.useCallback(async () => {
-    if (mesaParam > 0 && !tenantIdMesa) return
-    try {
-      setLoadingMesas(true)
-      const { data, error } = await (supabase as any)
-        .from('mesas')
-        .select('*')
-        .order('numero', { ascending: true })
-      if (!error && data) {
+  // Carrega lista de mesas do banco para validação de disponibilidade. É a
+  // VERIFICAÇÃO DA ABERTURA POR QR: quem depende dela é o modal do nome
+  // (mesaDisponivelParaAbrir). Bug da v0.0.95: a primeira execução saía cedo
+  // (tenantIdMesa ainda null) ou falhava em silêncio — o erro era engolido e o
+  // timeout de 8s derrubava o cliente na tela "Não foi possível abrir a mesa"
+  // sem nenhuma nova tentativa. Agora: (a) aguarda a resolução do tenant antes
+  // do SELECT (mesma mecânica do fetchMenu do cardápio); (b) re-tenta
+  // automaticamente quando o contexto anônimo resolver/reescrever os headers
+  // (mesmo gatilho do cardápio) e em falha de rede (2 tentativas extras com
+  // pequeno atraso); (c) guarda o sucesso por contexto de headers, para refazer
+  // uma única vez quando o tenant resolver DEPOIS da primeira carga.
+  const fetchMesas = React.useCallback(
+    async ({ silencioso = false } = {}): Promise<boolean> => {
+      // Dedup: a mesma verificação não roda duas vezes em paralelo (o gatilho
+      // do contexto e o "Recarregar" da tela de timeout podem disparar juntos).
+      const chaveVoo = `mesas::${mesaParam}::${tenantParam || ''}`
+      if (mesasEmVooRef.current.has(chaveVoo)) return false
+      mesasEmVooRef.current.add(chaveVoo)
+      try {
+        // CORREÇÃO DA CORRIDA: aguarda a resolução do tenant ANTES do SELECT —
+        // sem o header x-tenant/x-mesa ativo a política anon devolve vazio e a
+        // verificação terminaria sem informação (como na v0.0.95).
+        if (mesaParam > 0 && !tenantParam) {
+          const tenantId = await resolveTenantAnonimo(mesaParam, null)
+          if (tenantId) {
+            registrarTenantResolvido(tenantId)
+            setTenantIdMesa(tenantId)
+          }
+        }
+        if (!silencioso) setLoadingMesas(true)
+        // RETENTATIVA AUTOMÁTICA (2 tentativas extras com pequeno atraso): rede
+        // instável / RPC indisponível no primeiro instante não derruba mais a
+        // abertura direto no timeout de 8s.
+        const MAX_TENTATIVAS = 3
+        let data: any[] | null = null
+        let erroFinal: string | null = null
+        for (let tentativa = 0; tentativa < MAX_TENTATIVAS; tentativa++) {
+          if (tentativa > 0) {
+            await new Promise((r) => window.setTimeout(r, 700 * tentativa))
+          }
+          const { data: rows, error } = await (supabase as any)
+            .from('mesas')
+            .select('*')
+            .order('numero', { ascending: true })
+          if (!error && rows) {
+            data = rows
+            break
+          }
+          erroFinal = error?.message || null
+          console.warn(
+            `Leitura de mesas falhou (tentativa ${tentativa + 1}/${MAX_TENTATIVAS}):`,
+            error?.message || error,
+          )
+        }
+        if (!data) {
+          // Todas as tentativas falharam: o erro deixa de ser engolido —
+          // re-renderiza a tela de verificação com o cronômetro rearmado
+          // (mesmo efeito do "Tentar novamente"), dando às retentativas
+          // automáticas a chance de resolver dentro dos 8s.
+          setAberturaRetryCount((c) => c + 1)
+          console.warn('Verificação de disponibilidade: mesas não carregaram.', erroFinal)
+          return false
+        }
         const mappedMesas: TableRecord[] = data.map((m: any) => ({
           id: m.id,
           numero: m.numero,
@@ -590,18 +651,43 @@ export default function PedidoOnline() {
           // MesaSelector.attemptSelect (com erro local), então um QR para mesa
           // ocupada por outros continua com resposta clara em vez de descarte.
         }
+        // Sucesso: marca o contexto de headers que produziu esta leitura — é o
+        // que permite detectar "o contexto resolveu DEPOIS" e refazer uma vez
+        // (mesmo padrão do ultimoMenuOkRef do cardápio).
+        ultimoMesasOkRef.current = `${tenantIdMesa || tenantParam || ''}|${mesaParam}`
+        return true
+      } catch (err) {
+        // Exceção inesperada: erro deixa de ser engolido — rearma o cronômetro
+        // da abertura e devolve false para o chamador (Recarregar/retentativa).
+        console.warn('Erro ao carregar mesas:', err)
+        setAberturaRetryCount((c) => c + 1)
+        return false
+      } finally {
+        mesasEmVooRef.current.delete(chaveVoo)
+        setLoadingMesas(false)
       }
-    } catch (err) {
-      console.warn('Erro ao carregar mesas:', err)
-    } finally {
-      setLoadingMesas(false)
-    }
+    },
     // tenantIdMesa nas deps: o storage do atendimento é lido/gravado por tenant
-  }, [mesaParam, navigate, toast, tenantIdMesa])
+    [mesaParam, navigate, toast, tenantIdMesa, tenantParam],
+  )
 
   useEffect(() => {
     fetchMesas()
   }, [fetchMesas])
+
+  // RETENTATIVA AUTOMÁTICA DA VERIFICAÇÃO: quando o contexto anônimo
+  // resolver/reescrever os headers (tenantIdMesa muda de null → uuid, mesmo
+  // gatilho do refetch do cardápio) e a última leitura de mesas não tiver
+  // corrido com ESTE contexto, refaz a verificação uma vez em silêncio — é o
+  // caso da 1ª execução que saiu antes dos headers x-tenant/x-mesa registrarem.
+  useEffect(() => {
+    const contextoAtual = `${tenantIdMesa || tenantParam || ''}|${mesaParam}`
+    if (mesaParam > 0 && ultimoMesasOkRef.current !== contextoAtual && !loadingMesas) {
+      fetchMesas({ silencioso: true })
+    }
+    // Dispara exatamente quando o tenant resolve (estado muda) ou a mesa muda.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantIdMesa, mesaParam, tenantParam])
 
   // Ouvir alterações de status de mesas em tempo real (caso uma mesa seja liberada ou ocupada)
   useEffect(() => {
@@ -1451,10 +1537,26 @@ export default function PedidoOnline() {
           </p>
           <div className="flex flex-col sm:flex-row gap-2">
             <Button
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                // Re-executa a verificação NO LUGAR (sem reload da página):
+                // rearma o cronômetro de 8s e refaz a leitura de mesas — se o
+                // problema era transitório, a mesa abre nesta mesma tela.
+                setTempoAberturaEsgotado(false)
+                setAberturaRetryCount((c) => c + 1)
+                ultimoMesasOkRef.current = null
+                fetchMesas({ silencioso: true })
+              }}
+              disabled={loadingMesas}
               className="bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs h-10"
             >
-              Recarregar
+              {loadingMesas ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" aria-hidden="true" />
+                  Verificando...
+                </>
+              ) : (
+                'Recarregar'
+              )}
             </Button>
             <Button
               onClick={sairDaMesaAntesDeAbrir}
