@@ -42,6 +42,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { QRCodeSVG } from '@/components/QRCodeSVG'
 import { TelaLeiaQrCode } from '@/components/TelaLeiaQrCode'
+import { ModalIdentificacaoCliente } from '@/components/ModalIdentificacaoCliente'
 import { PainelPedirContaCliente } from '@/components/PainelPedirContaCliente'
 import { TotalizacaoConsumoMesa } from '@/components/TotalizacaoConsumoMesa'
 import { TelaAgradecimentoMesaFechada } from '@/components/TelaAgradecimentoMesaFechada'
@@ -305,6 +306,12 @@ export default function PedidoOnline() {
   const [loadingDetalhesConta, setLoadingDetalhesConta] = useState(false)
   const [submittingConta, setSubmittingConta] = useState(false)
 
+  // Estado REAL do atendimento: o cardápio só existe depois que a comanda
+  // nasce (RPC iniciar_atendimento_online na confirmação do nome) OU já havia
+  // atendimento com nome salvo no AtendimentoStorage. Enquanto não há comanda,
+  // o /pedido com mesa na URL renderiza APENAS o modal bloqueante do nome.
+  const atendimentoIniciado = Boolean(atendimentoAtivo?.comandaId && atendimentoAtivo?.clienteNome)
+
   // Aviso persistente de falha de contexto anônimo (CONTEXTO_NAO_RESOLVIDO /
   // ESTABELECIMENTO_DIFERENTE). O polling de 4s chama as RPCs de leitura em
   // ciclo: o aviso fica fixo enquanto o contexto não resolve (não pisca a cada
@@ -329,12 +336,14 @@ export default function PedidoOnline() {
   const mesaDisponivelParaAbrir = !loadingMesas && (!mesaNoBanco || mesaNoBanco.status === 'Livre')
 
   // Abre o modal de identificação na abertura por QR (mesa válida na URL, sem
-  // nome conhecido e sem bloqueio). Nunca durante o carregamento nem quando o
-  // banco já respondeu que a mesa está ocupada por outro cliente/aparelho.
+  // atendimento iniciado e sem bloqueio). Nunca durante o carregamento nem
+  // quando o banco já respondeu que a mesa está ocupada por outro
+  // cliente/aparelho.
   useEffect(() => {
     if (
       mesaNum > 0 &&
       !isMesaFechada &&
+      !atendimentoIniciado &&
       !clienteNomeConhecido &&
       !mesaBlockedError &&
       !avisoContexto &&
@@ -342,7 +351,7 @@ export default function PedidoOnline() {
     ) {
       setModalNomeOpen(true)
     }
-    if (clienteNomeConhecido) {
+    if (atendimentoIniciado || clienteNomeConhecido) {
       setModalNomeOpen(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1041,19 +1050,22 @@ export default function PedidoOnline() {
     }
   }, [cart, mesaNum])
 
-  // Persiste atendimento localmente sempre que o cliente entrar numa mesa mantendo o nome do AtendimentoStorage
+  // Persiste atendimento localmente — APENAS quando a comanda já existe
+  // (atendimento iniciado). Antes disso, gravar um registro aqui criaria um
+  // "falso iniciado": o cardápio apareceria sem comanda no banco (o bug do
+  // modal fechável). A gravação real acontece na confirmação do nome
+  // (handleConfirmarNomeCliente, via RPC iniciar_atendimento_online).
   useEffect(() => {
-    if (mesaNum > 0) {
-      const defaultComandaId = `cmd-${mesaNum < 10 ? `0${mesaNum}` : mesaNum}`
-      const targetComanda = activeComandaId || defaultComandaId
+    if (mesaNum > 0 && activeComandaId) {
       const currentStored = AtendimentoStorage.get(tenantIdMesa, mesaNum)
-      AtendimentoStorage.set(tenantIdMesa, {
-        mesaNumero: mesaNum,
-        comandaId: targetComanda,
-        clienteNome:
-          currentStored?.clienteNome || (isDelivery ? clientName || undefined : undefined),
-      })
-      setAtendimentoAtivo(AtendimentoStorage.get(tenantIdMesa, mesaNum))
+      if (!currentStored?.clienteNome) {
+        AtendimentoStorage.set(tenantIdMesa, {
+          mesaNumero: mesaNum,
+          comandaId: activeComandaId,
+          clienteNome: isDelivery ? clientName || undefined : undefined,
+        })
+        setAtendimentoAtivo(AtendimentoStorage.get(tenantIdMesa, mesaNum))
+      }
     }
   }, [mesaNum, activeComandaId, clientName, isDelivery, tenantIdMesa])
 
@@ -1097,6 +1109,22 @@ export default function PedidoOnline() {
       title: `Atendimento na Mesa ${mesaNum} permanece aberto`,
       description:
         'Para voltar, escaneie novamente o QR Code da sua mesa — seu consumo continua salvo.',
+    })
+  }
+
+  // "Sair da mesa" DENTRO do modal bloqueante de identificação (antes do
+  // atendimento existir): não há comanda nem consumo — limpa a sessão anônima
+  // (mesma mecânica de executarSaidaMesa) e leva à tela de leitura do QR Code.
+  const sairDaMesaAntesDeAbrir = () => {
+    limparSessaoAnonima()
+    definirMesaAnonima(null)
+    setModalNomeOpen(false)
+    setNomeClienteInput('')
+    setMesaNum(0)
+    navigate('/pedido', { replace: true })
+    toast({
+      title: `Você saiu da Mesa ${mesaNum}`,
+      description: 'Para entrar, escaneie o QR Code da mesa em que você está.',
     })
   }
 
@@ -1286,6 +1314,25 @@ export default function PedidoOnline() {
   // REGRESSÃO v0.0.90: se a URL TEM ?t= e ?mesa= válidos, a mesa abre aqui
   // mesmo (modal do nome do cliente) — nunca mostra a tela de leitura.
   const urlComMesaValida = !isNaN(mesaParam) && mesaParam > 0
+  // MESA NA URL SEM ATENDIMENTO INICIADO: renderiza APENAS o modal bloqueante
+  // do nome — sem cardápio, sem navegação, sem carrinho. A comanda só nasce na
+  // RPC iniciar_atendimento_online (confirmação do nome); até lá nada é
+  // registrado, então não há cardápio utilizável por baixo.
+  if (mesaNum > 0 && !atendimentoIniciado) {
+    return (
+      <div className="min-h-dvh bg-[#1C1917] text-[#F5F5F4] flex items-center justify-center px-4">
+        <ModalIdentificacaoCliente
+          open={modalNomeOpen}
+          mesaNum={mesaNum}
+          nome={nomeClienteInput}
+          onNomeChange={setNomeClienteInput}
+          onConfirmar={handleConfirmarNomeCliente}
+          onSairDaMesa={sairDaMesaAntesDeAbrir}
+          salvando={salvandoNomeCliente}
+        />
+      </div>
+    )
+  }
   if (mesaNum <= 0) {
     if (urlComMesaValida) {
       // Transitório: a URL tem mesa mas o estado ainda não subiu — estado
@@ -2136,62 +2183,22 @@ export default function PedidoOnline() {
         </DialogContent>
       </Dialog>
 
-      {/* Modal: Identificação do cliente na abertura da mesa por QR — com a
-          mesa válida na URL, a abertura acontece AQUI, nunca na tela "Leia o
-          QR Code da mesa". Fechável (Escape/X); reabre se os gatilhos mudarem. */}
-      <Dialog
-        open={modalNomeOpen && mesaNum > 0}
-        onOpenChange={(open) => {
-          if (!open) setModalNomeOpen(false)
-        }}
-      >
-        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md bg-[#292524] border-[#44403C] text-stone-100 p-5 sm:p-6">
-          <DialogHeader>
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto mb-2 border border-amber-500/40">
-              <QrCode className="w-6 h-6" />
-            </div>
-            <DialogTitle className="text-center text-lg font-black text-stone-100">
-              Bem-vindo à Mesa {mesaNum}!
-            </DialogTitle>
-          </DialogHeader>
-          <form
-            className="space-y-4 pt-1"
-            onSubmit={(e) => {
-              e.preventDefault()
-              handleConfirmarNomeCliente()
-            }}
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="nome-cliente-mesa" className="text-xs text-stone-300 font-semibold">
-                Seu nome para a comanda:
-              </Label>
-              <Input
-                id="nome-cliente-mesa"
-                value={nomeClienteInput}
-                onChange={(e) => setNomeClienteInput(e.target.value)}
-                placeholder="Ex: João da Silva..."
-                autoComplete="name"
-                maxLength={60}
-                className="bg-[#1C1917] border-[#44403C] text-sm text-stone-100"
-              />
-            </div>
-            <Button
-              type="submit"
-              disabled={salvandoNomeCliente || !nomeClienteInput.trim()}
-              className="w-full bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-sm h-11 shadow-md shadow-amber-950/40"
-            >
-              {salvandoNomeCliente ? (
-                <>
-                  <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
-                  Abrindo a mesa...
-                </>
-              ) : (
-                'Entrar na mesa'
-              )}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {/* Identificação do cliente na abertura da mesa por QR (bloqueante):
+          chegou aqui só com atendimento iniciado — o modal do nome vive na tela
+          dedicada ANTES do cardápio (render condicional no topo do return).
+          Mantido fora da árvore principal para o caso residual de reabertura
+          transitória (ex.: atendimento local sem comandaId). */}
+      {modalNomeOpen && (
+        <ModalIdentificacaoCliente
+          open
+          mesaNum={mesaNum}
+          nome={nomeClienteInput}
+          onNomeChange={setNomeClienteInput}
+          onConfirmar={handleConfirmarNomeCliente}
+          onSairDaMesa={sairDaMesaAntesDeAbrir}
+          salvando={salvandoNomeCliente}
+        />
+      )}
     </div>
   )
 }
