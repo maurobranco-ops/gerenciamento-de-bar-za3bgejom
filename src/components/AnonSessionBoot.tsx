@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { TelaLeiaQrCode } from '@/components/TelaLeiaQrCode'
 import {
   descartarContextoAnonimoInvalido,
+  lerSessaoAnonima,
   limparSessaoAnonima,
   registrarContextoAnonimoDaUrl,
   restaurarHeadersAnonimos,
@@ -120,14 +121,17 @@ export function AnonSessionBoot() {
     // valida (t, mesa) no banco — mesa tem de existir em EXATAMENTE um
     // estabelecimento E coincidir com a sessão. Falhou: descarta contexto.
     let cancelado = false
-    validarSessaoAnonimaContraBanco()
-      .then((valida) => {
+    validarSessaoAnonimaContraBanco(lerSessaoAnonima())
+      .then((validacao) => {
         if (cancelado) return
-        if (!valida) {
+        if (validacao.status === 'invalida') {
+          // Sessão que não coincide com o banco: descarta e NÃO restaura.
+          descartarContextoAnonimoInvalido()
           setContextoInvalido(true)
           return
         }
-        // Sessão válida: restaura headers da sessão persistida
+        // 'sem_sessao' segue o fluxo atual (restaurarHeadersAnonimos sem sessão → null);
+        // 'valida' restaura headers da sessão persistida normalmente.
         const sessao = restaurarHeadersAnonimos()
         if (!sessao) return
 
@@ -158,7 +162,9 @@ export function AnonSessionBoot() {
         }
       })
       .catch(() => {
-        if (!cancelado) setContextoInvalido(true)
+        if (cancelado) return
+        descartarContextoAnonimoInvalido()
+        setContextoInvalido(true)
       })
     return () => {
       cancelado = true
