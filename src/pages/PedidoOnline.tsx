@@ -63,9 +63,12 @@ import { resolveTenantAnonimo } from '@/lib/tenantAnonimo'
 import { generatePixBRCode, isPixConfigured } from '@/lib/pix'
 import { CONTEXTO_NAO_RESOLVIDO, CONTEXTO_NAO_RESOLVIDO_MENSAGEM } from '@/lib/errosPedido'
 import {
+  descartarContextoAnonimoInvalido,
   isLoopAbortado,
+  lerSessaoAnonima,
   registrarRedirectAnonimo,
   tenantDoContextoAnonimo,
+  validarSessaoAnonimaContraBanco,
 } from '@/lib/sessaoAnonima'
 import { MENSAGEM_LOOP_REDIRECT } from '@/components/AnonSessionBoot'
 
@@ -259,6 +262,33 @@ export default function PedidoOnline() {
     }
   }, [mesaParam, tenantParam])
 
+  // VAZAMENTO 2 (passo 3): sem ?t= na URL, a sessão persistida só vale se o
+  // banco confirmar (mesma regra do AnonSessionBoot). 'invalida' → descarta o
+  // contexto e mostra a tela de leitura do QR; 'sem_sessao' e 'valida' seguem o
+  // fluxo atual sem alteração.
+  const tParamUrl = searchParams.get('t')
+  useEffect(() => {
+    if (tParamUrl) {
+      // Veio QR novo com ?t=: a sessão é gravada pelo AnonSessionBoot — não há
+      // o que validar aqui e um estado anterior de "inválida" deixa de valer.
+      setSessaoAnonimaInvalida(false)
+      return
+    }
+    const sessao = lerSessaoAnonima()
+    if (!sessao) return
+    let cancelado = false
+    validarSessaoAnonimaContraBanco(sessao).then((validacao) => {
+      if (cancelado) return
+      if (validacao.status === 'invalida') {
+        descartarContextoAnonimoInvalido()
+        setSessaoAnonimaInvalida(true)
+      }
+    })
+    return () => {
+      cancelado = true
+    }
+  }, [tParamUrl])
+
   // Payload Pix (BR Code) gerado só com dados do tenant; null quando não configurado
   let pixPayload: string | null = null
   if (orderSuccess && isPixConfigured(pixConfig ?? undefined)) {
@@ -334,6 +364,11 @@ export default function PedidoOnline() {
   // ciclo: o aviso fica fixo enquanto o contexto não resolve (não pisca a cada
   // 4s) e é limpo quando a RPC volta a responder com dados.
   const [avisoContexto, setAvisoContexto] = useState<string | null>(null)
+
+  // VAZAMENTO 2 (passo 3): sessão anônima persistida que o banco REJEITOU
+  // (validarSessaoAnonimaContraBanco = 'invalida'). Nesse caso o contexto já foi
+  // descartado e a mesa NÃO abre: a tela é "Leia o QR Code da mesa".
+  const [sessaoAnonimaInvalida, setSessaoAnonimaInvalida] = useState(false)
 
   // Controle de refetch da verificação de disponibilidade (mesma mecânica do
   // cardápio): guarda o contexto de headers (tenant|mesa) da última leitura de
@@ -1454,6 +1489,12 @@ export default function PedidoOnline() {
         </Button>
       </div>
     )
+  }
+
+  // Sessão persistida rejeitada pelo banco: não abre a mesa — tela de leitura
+  // do QR (mesmo componente do AnonSessionBoot).
+  if (sessaoAnonimaInvalida) {
+    return <TelaLeiaQrCode />
   }
 
   // Tela de leitura do QR SOMENTE quando a URL NÃO tem mesa válida (carga
