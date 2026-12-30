@@ -39,20 +39,13 @@ import {
 import { useBar } from '../context/BarContext'
 import { useAuth } from '../hooks/use-auth'
 import { useFaturamento7Dias } from '../hooks/useFaturamento7Dias'
+import { useFormasPagamento7Dias, useTopProdutos7Dias } from '../hooks/useVendasDashboard7Dias'
 import { Button } from '../components/ui/button'
 import { Badge } from '../components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import { PaymentMethod } from '../types/bar'
-
-const PAYMENT_METHODS_DATA = [
-  { name: 'Pix', value: 38, color: '#10B981' },
-  { name: 'TEP', value: 27, color: '#F59E0B' },
-  { name: 'Cartão Crédito', value: 18, color: '#3B82F6' },
-  { name: 'Cartão Débito', value: 12, border: '#14B8A6', color: '#14B8A6' },
-  { name: 'Dinheiro', value: 5, color: '#8B5CF6' },
-]
 
 export default function Dashboard() {
   const {
@@ -71,6 +64,8 @@ export default function Dashboard() {
   const navigate = useNavigate()
   const { estabelecimentoAtivo } = useAuth()
   const faturamento7 = useFaturamento7Dias(estabelecimentoAtivo?.id)
+  const formasPagamento = useFormasPagamento7Dias(estabelecimentoAtivo?.id)
+  const topProdutos = useTopProdutos7Dias(estabelecimentoAtivo?.id)
 
   // State for quick action modals (Gerente)
   const [newComandaModal, setNewComandaModal] = useState(false)
@@ -147,15 +142,6 @@ export default function Dashboard() {
     cashMovements
       .filter((m) => m.type === 'Saída' && (m.paymentMethod === 'Dinheiro' || !m.paymentMethod))
       .reduce((sum, m) => sum + m.value, 0)
-
-  // Top 5 produtos (Gerente)
-  const topProducts = [
-    { name: 'Chopp Pilsen Artesanal 500ml', sales: 142, max: 150, percent: 95 },
-    { name: 'Heineken Long Neck 330ml', sales: 118, max: 150, percent: 79 },
-    { name: 'Bolinho de Costela (6 un)', sales: 74, max: 150, percent: 49 },
-    { name: 'Batata Rústica com Cheddar', sales: 68, max: 150, percent: 45 },
-    { name: 'Gin Tropical Rachide', sales: 52, max: 150, percent: 35 },
-  ]
 
   // Formatted date
   const todayDateString = new Intl.DateTimeFormat('pt-BR', {
@@ -1299,51 +1285,67 @@ export default function Dashboard() {
               <PieIcon className="w-4 h-4 text-amber-500" />
               Formas de Pagamento
             </h2>
-            <span className="text-[11px] text-stone-400">Hoje</span>
+            <span className="text-[11px] text-stone-400">Últimos 7 dias</span>
           </div>
 
-          <div className="h-44 w-full flex items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={PAYMENT_METHODS_DATA}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={50}
-                  outerRadius={75}
-                  paddingAngle={4}
-                  dataKey="value"
-                >
-                  {PAYMENT_METHODS_DATA.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: '#1C1917',
-                    border: '1px solid #44403C',
-                    borderRadius: '8px',
-                  }}
-                  formatter={(val: any) => [`${val}%`, 'Participação']}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="space-y-1.5 pt-2 border-t border-[#44403C]">
-            {PAYMENT_METHODS_DATA.map((item) => (
-              <div key={item.name} className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full"
-                    style={{ backgroundColor: item.color }}
-                  />
-                  <span className="text-stone-300">{item.name}</span>
-                </div>
-                <span className="font-bold text-stone-200 tabular-nums">{item.value}%</span>
+          {formasPagamento.loading ? (
+            <p className="h-44 flex items-center justify-center text-xs text-stone-400">
+              Carregando formas de pagamento…
+            </p>
+          ) : formasPagamento.erro ? (
+            <p role="alert" className="h-44 flex items-center justify-center text-xs text-red-400">
+              Não foi possível carregar as formas de pagamento: {formasPagamento.erro}
+            </p>
+          ) : !formasPagamento.temVendas ? (
+            <p className="h-44 flex items-center justify-center text-center text-xs text-stone-400">
+              Sem entradas de caixa nos últimos 7 dias
+            </p>
+          ) : (
+            <>
+              <div className="h-44 w-full flex items-center justify-center">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={formasPagamento.itens}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={50}
+                      outerRadius={75}
+                      paddingAngle={4}
+                      dataKey="value"
+                    >
+                      {formasPagamento.itens.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#1C1917',
+                        border: '1px solid #44403C',
+                        borderRadius: '8px',
+                      }}
+                      formatter={(val: any) => [`${val}%`, 'Participação']}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
-            ))}
-          </div>
+
+              <div className="space-y-1.5 pt-2 border-t border-[#44403C]">
+                {formasPagamento.itens.map((item) => (
+                  <div key={item.name} className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full"
+                        style={{ backgroundColor: item.color }}
+                      />
+                      <span className="text-stone-300">{item.name}</span>
+                    </div>
+                    <span className="font-bold text-stone-200 tabular-nums">{item.value}%</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -1366,25 +1368,35 @@ export default function Dashboard() {
             </Button>
           </div>
 
-          <div className="space-y-3.5">
-            {topProducts.map((p, i) => (
-              <div key={p.name} className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-stone-200 flex items-center gap-2">
-                    <span className="text-amber-500 font-bold text-[11px] w-4">{i + 1}º</span>
-                    {p.name}
-                  </span>
-                  <span className="text-stone-400 font-bold tabular-nums">{p.sales} un</span>
+          {topProdutos.loading ? (
+            <p className="text-xs text-stone-400">Carregando produtos…</p>
+          ) : topProdutos.erro ? (
+            <p role="alert" className="text-xs text-red-400">
+              Não foi possível carregar os produtos mais vendidos: {topProdutos.erro}
+            </p>
+          ) : !topProdutos.temVendas ? (
+            <p className="text-xs text-stone-400">Sem vendas nos últimos 7 dias</p>
+          ) : (
+            <div className="space-y-3.5">
+              {topProdutos.produtos.map((p, i) => (
+                <div key={p.name} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-stone-200 flex items-center gap-2">
+                      <span className="text-amber-500 font-bold text-[11px] w-4">{i + 1}º</span>
+                      {p.name}
+                    </span>
+                    <span className="text-stone-400 font-bold tabular-nums">{p.sales} un</span>
+                  </div>
+                  <div className="w-full bg-[#1C1917] h-2 rounded-full overflow-hidden border border-stone-800">
+                    <div
+                      className="bg-amber-500 h-full rounded-full transition-all duration-500"
+                      style={{ width: `${p.percent}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full bg-[#1C1917] h-2 rounded-full overflow-hidden border border-stone-800">
-                  <div
-                    className="bg-amber-500 h-full rounded-full transition-all duration-500"
-                    style={{ width: `${p.percent}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Recent Sales Table */}
