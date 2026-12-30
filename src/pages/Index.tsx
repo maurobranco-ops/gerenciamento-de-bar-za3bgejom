@@ -37,22 +37,14 @@ import {
   Cell,
 } from 'recharts'
 import { useBar } from '../context/BarContext'
+import { useAuth } from '../hooks/use-auth'
+import { useFaturamento7Dias } from '../hooks/useFaturamento7Dias'
 import { Button } from '../components/ui/button'
 import { Badge } from '../components/ui/badge'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import { PaymentMethod } from '../types/bar'
-
-const LAST_7_DAYS_DATA = [
-  { day: 'Seg', valor: 2150 },
-  { day: 'Ter', valor: 2480 },
-  { day: 'Qua', valor: 3120 },
-  { day: 'Qui', valor: 3890 },
-  { day: 'Sex', valor: 6420 },
-  { day: 'Sáb', valor: 8950 },
-  { day: 'Hoje', valor: 3640 },
-]
 
 const PAYMENT_METHODS_DATA = [
   { name: 'Pix', value: 38, color: '#10B981' },
@@ -77,6 +69,8 @@ export default function Dashboard() {
     checkRoleAccess,
   } = useBar()
   const navigate = useNavigate()
+  const { estabelecimentoAtivo } = useAuth()
+  const faturamento7 = useFaturamento7Dias(estabelecimentoAtivo?.id)
 
   // State for quick action modals (Gerente)
   const [newComandaModal, setNewComandaModal] = useState(false)
@@ -1249,7 +1243,13 @@ export default function Dashboard() {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-base font-bold text-stone-100">Faturamento dos Últimos 7 Dias</h2>
-              <p className="text-xs text-stone-400">Histórico semanal com média de R$ 4.380/dia</p>
+              <p className="text-xs text-stone-400">
+                {faturamento7.loading
+                  ? 'Carregando faturamento...'
+                  : faturamento7.temVendas
+                    ? `Média de R$ ${(faturamento7.totalPeriodo / 7).toFixed(2).replace('.', ',')}/dia`
+                    : 'Sem vendas registradas nos últimos 7 dias'}
+              </p>
             </div>
             <Badge
               variant="outline"
@@ -1259,10 +1259,19 @@ export default function Dashboard() {
             </Badge>
           </div>
 
+          {faturamento7.erro && (
+            <p role="alert" className="text-xs text-red-400 mb-2">
+              Não foi possível carregar o faturamento: {faturamento7.erro}
+            </p>
+          )}
+          {!faturamento7.loading && !faturamento7.erro && !faturamento7.temVendas && (
+            <p className="text-sm text-stone-400 mb-2">Sem vendas registradas nos últimos 7 dias</p>
+          )}
+
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={LAST_7_DAYS_DATA}
+                data={faturamento7.dias}
                 margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#44403C" vertical={false} />
