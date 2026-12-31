@@ -6,6 +6,11 @@ import { supabase } from '@/lib/supabase/client'
 // Os segredos (api key/secret) NÃO são legíveis pelo navegador: o papel authenticated
 // não tem SELECT nessas colunas. O Gerente vê só a máscara (RPC gerente_obter_emitfy_segredos)
 // e grava via RPC gerente_salvar_emitfy_segredos.
+//
+// Regra fiscal (Simples Nacional/Paraíba — Anexo 121-A do RICMS/PB, SEFAZ-PB): na emissão
+// futura, o código de tributação do ICMS sai completo como origem '0' + CSOSN do produto
+// (fallback: emitfy_csosn_padrao deste tenant) — '0' + '102' => '0102', '0' + '500' => '0500'.
+// DOCUMENTAÇÃO APENAS: a emissão NFC-e segue simulada (Partes 3–4 da integração).
 const db = supabase as any
 
 export type EmitfyAmbiente = 'sandbox' | 'producao'

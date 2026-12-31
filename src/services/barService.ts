@@ -56,7 +56,22 @@ export interface SaveProductPayload {
   image_url?: string
   /** NCM (8 dígitos) para NFC-e — opcional. */
   ncm?: string | null
+  /** CSOSN de ICMS (Simples Nacional): '102' ou '500' — default '102'. */
+  csosn?: string | null
+  /** CFOP (4 dígitos, sem ponto): '5102' (venda) ou '5405' (ST) — default '5102'. */
+  cfop?: string | null
 }
+
+// Regra fiscal (Simples Nacional/Paraíba — Anexo 121-A do RICMS/PB, SEFAZ-PB):
+// CSOSN aceito apenas 102 e 500 — nunca 101/103/400 (rejeições 384/600).
+// Na emissão futura via Emitfy, o código de tributação do ICMS sai completo como
+// origem '0' + CSOSN do produto (fallback: CSOSN padrão do tenant na seção Emitfy),
+// isto é: origem '0' + '102' => '0102' e origem '0' + '500' => '0500'.
+// DOCUMENTAÇÃO APENAS — a emissão NFC-e ainda é simulada (Partes 3–4).
+export const CSOSN_PERMITIDOS = ['102', '500'] as const
+export const CSOSN_DEFAULT = '102'
+export const CFOP_DEFAULT = '5102'
+export const CFOP_ST = '5405'
 
 export const BarService = {
   // --- MESAS ---
@@ -227,6 +242,8 @@ export const BarService = {
       ativo: p.ativo !== false,
       imageUrl: p.image_url || undefined,
       ncm: p.ncm || undefined,
+      csosn: p.csosn || CSOSN_DEFAULT,
+      cfop: p.cfop || CFOP_DEFAULT,
     }))
   },
 
@@ -248,6 +265,8 @@ export const BarService = {
         ativo: payload.ativo !== false,
         image_url: payload.image_url || null,
         ncm: payload.ncm?.trim() || null,
+        csosn: payload.csosn?.trim() || CSOSN_DEFAULT,
+        cfop: payload.cfop?.trim() || CFOP_DEFAULT,
         created_at: nowIso,
         updated_at: nowIso,
       })
@@ -271,6 +290,9 @@ export const BarService = {
       areaPreparo: data.area_preparo as AreaPreparo,
       ativo: data.ativo,
       imageUrl: data.image_url || undefined,
+      ncm: data.ncm || undefined,
+      csosn: data.csosn || CSOSN_DEFAULT,
+      cfop: data.cfop || CFOP_DEFAULT,
     }
   },
 
@@ -290,6 +312,8 @@ export const BarService = {
     if (payload.ativo !== undefined) updateData.ativo = payload.ativo
     if (payload.image_url !== undefined) updateData.image_url = payload.image_url
     if (payload.ncm !== undefined) updateData.ncm = payload.ncm?.trim() || null
+    if (payload.csosn !== undefined) updateData.csosn = payload.csosn?.trim() || CSOSN_DEFAULT
+    if (payload.cfop !== undefined) updateData.cfop = payload.cfop?.trim() || CFOP_DEFAULT
 
     const { data, error } = await db
       .from('produtos')
@@ -316,6 +340,8 @@ export const BarService = {
       ativo: data.ativo,
       imageUrl: data.image_url || undefined,
       ncm: data.ncm || undefined,
+      csosn: data.csosn || CSOSN_DEFAULT,
+      cfop: data.cfop || CFOP_DEFAULT,
     }
   },
 

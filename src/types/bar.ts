@@ -30,6 +30,10 @@ export interface MenuItem {
   imageUrl?: string
   /** NCM (8 dígitos) para NFC-e — opcional. */
   ncm?: string
+  /** CSOSN de ICMS (Simples Nacional): '102' ou '500' — default do banco: '102'. */
+  csosn?: string
+  /** CFOP (4 dígitos): '5102' (venda) ou '5405' (ST) — default do banco: '5102'. */
+  cfop?: string
 }
 
 export interface FilaCozinhaItem {

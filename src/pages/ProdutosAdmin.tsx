@@ -32,7 +32,7 @@ import { Badge } from '../components/ui/badge'
 import { Switch } from '../components/ui/switch'
 import { Label } from '../components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog'
-import { SaveProductPayload } from '../services/barService'
+import { SaveProductPayload, CSOSN_DEFAULT, CFOP_DEFAULT, CFOP_ST } from '../services/barService'
 import { compressImage, uploadProductImage, deleteProductImageByUrl } from '../lib/imageCompression'
 import { useToast } from '../hooks/use-toast'
 
@@ -69,6 +69,8 @@ export default function ProdutosAdmin() {
   const [formEstoqueMinimo, setFormEstoqueMinimo] = useState('5')
   const [formAreaPreparo, setFormAreaPreparo] = useState<AreaPreparo>('bar')
   const [formNcm, setFormNcm] = useState('')
+  const [formCsosn, setFormCsosn] = useState<string>(CSOSN_DEFAULT)
+  const [formCfop, setFormCfop] = useState<string>(CFOP_DEFAULT)
   const [formAtivo, setFormAtivo] = useState(true)
   const [formImageUrl, setFormImageUrl] = useState<string>('')
   const [selectedFileToUpload, setSelectedFileToUpload] = useState<Blob | null>(null)
@@ -89,6 +91,8 @@ export default function ProdutosAdmin() {
     setFormEstoqueMinimo('5')
     setFormAreaPreparo('bar')
     setFormNcm('')
+    setFormCsosn(CSOSN_DEFAULT)
+    setFormCfop(CFOP_DEFAULT)
     setFormAtivo(true)
     setFormImageUrl('')
     setSelectedFileToUpload(null)
@@ -115,6 +119,8 @@ export default function ProdutosAdmin() {
     )
     setFormAtivo(prod.ativo !== false)
     setFormNcm(prod.ncm || '')
+    setFormCsosn(prod.csosn || CSOSN_DEFAULT)
+    setFormCfop(prod.cfop || CFOP_DEFAULT)
     setFormImageUrl(prod.imageUrl || '')
     setSelectedFileToUpload(null)
     setImagePreviewUrl(prod.imageUrl || '')
@@ -179,6 +185,16 @@ export default function ProdutosAdmin() {
       return
     }
 
+    const cfopLimpo = formCfop.replace(/\D/g, '')
+    if (cfopLimpo.length !== 4) {
+      toast({
+        variant: 'destructive',
+        title: 'CFOP inválido',
+        description: 'O CFOP deve ter exatamente 4 dígitos numéricos, sem ponto.',
+      })
+      return
+    }
+
     setIsSubmitting(true)
     try {
       const targetId = editingProduct?.id || `prod-${Date.now()}`
@@ -224,6 +240,8 @@ export default function ProdutosAdmin() {
         ativo: formAtivo,
         image_url: finalImageUrl || undefined,
         ncm: ncmLimpo || null,
+        csosn: formCsosn,
+        cfop: cfopLimpo,
       }
 
       let success = false
@@ -871,6 +889,50 @@ export default function ProdutosAdmin() {
                 Código NCM da mercadoria (8 dígitos), usado na emissão da NFC-e. Deixe em branco se
                 não souber.
               </p>
+            </div>
+
+            {/* CSOSN & CFOP (NFC-e — Simples Nacional/PB, Anexo 121-A do RICMS/PB) */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="produto-csosn" className="text-stone-300 font-semibold mb-1 block">
+                  CSOSN (ICMS)
+                </Label>
+                <select
+                  id="produto-csosn"
+                  value={formCsosn}
+                  onChange={(e) => {
+                    const novo = e.target.value
+                    setFormCsosn(novo)
+                    // Sugere CFOP 5405 automaticamente quando o produto entra em ST;
+                    // continua editável depois.
+                    setFormCfop(novo === '500' ? CFOP_ST : CFOP_DEFAULT)
+                  }}
+                  className="w-full bg-[#1C1917] border border-[#44403C] rounded-lg px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="102">
+                    102 — Tributada sem crédito (preparados e revenda sem ST)
+                  </option>
+                  <option value="500">500 — ICMS-ST (bebidas industrializadas)</option>
+                </select>
+              </div>
+
+              <div>
+                <Label htmlFor="produto-cfop" className="text-stone-300 font-semibold mb-1 block">
+                  CFOP
+                </Label>
+                <Input
+                  id="produto-cfop"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={4}
+                  value={formCfop}
+                  onChange={(e) => setFormCfop(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  className="bg-[#1C1917] border-[#44403C] text-stone-100 text-xs h-9 font-mono"
+                />
+                <p className="text-[11px] text-stone-400 mt-1">
+                  5102 = venda de mercadoria · 5405 = venda com ST (sugerido quando CSOSN = 500).
+                </p>
+              </div>
             </div>
 
             {/* Toggle Ativo */}
