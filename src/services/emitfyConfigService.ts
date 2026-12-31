@@ -1,7 +1,9 @@
 import { supabase } from '@/lib/supabase/client'
 
 // Configuração Emitfy (NFC-e) gravada em configuracoes_bar (1 linha por tenant).
-// A RLS da tabela limita leitura/escrita ao estabelecimento do usuário; a escrita é Gerente.
+// Os segredos (api key/secret) NÃO são legíveis pelo navegador: o papel authenticated
+// não tem SELECT nessas colunas. O Gerente vê só a máscara (RPC gerente_obter_emitfy_segredos)
+// e grava via RPC gerente_salvar_emitfy_segredos.
 const db = supabase as any
 
 export type EmitfyAmbiente = 'sandbox' | 'producao'
@@ -35,17 +37,6 @@ export interface EmitfyConfigInput {
   aliquotaIss: number | null
 }
 
-/**
- * Máscara de segredo: mostra só o final (ex.: ••••••a1b2). Valores curtos
- * não exibem nenhum caractere real, para não revelar o segredo inteiro.
- */
-export function mascararSegredo(valor: string | null | undefined): string | null {
-  const v = (valor ?? '').trim()
-  if (!v) return null
-  const final = v.length >= 8 ? v.slice(-4) : ''
-  return `••••••${final}`
-}
-
 /** Aceita vírgula ou ponto; devolve número com ponto (até 2 casas, 0–100). */
 export function parseAliquotaIss(raw: string): { valor: number | null; erro: string | null } {
   const texto = raw.trim().replace(',', '.')
@@ -58,27 +49,34 @@ export function parseAliquotaIss(raw: string): { valor: number | null; erro: str
   return { valor: n, erro: null }
 }
 
-const COLUNAS_EMITFY =
-  'emitfy_ambiente, emitfy_sandbox_api_key, emitfy_sandbox_api_secret, emitfy_sandbox_company_id, emitfy_prod_api_key, emitfy_prod_api_secret, emitfy_prod_company_id, emitfy_lc116, emitfy_nbs, emitfy_codigo_municipio_servico, emitfy_aliquota_iss'
+// Colunas não secretas. Os segredos emitfy_*_api_key/_api_secret ficam de fora de propósito.
+const COLUNAS_EMITFY_PUBLICAS =
+  'emitfy_ambiente, emitfy_sandbox_company_id, emitfy_prod_company_id, emitfy_lc116, emitfy_nbs, emitfy_codigo_municipio_servico, emitfy_aliquota_iss'
 
 export const EmitfyConfigService = {
   async fetchEmitfyConfig(): Promise<EmitfyConfigView> {
-    const { data, error } = await db
-      .from('configuracoes_bar')
-      .select(COLUNAS_EMITFY)
-      .eq('id', 'principal')
-      .maybeSingle()
+    const [configRes, mascarasRes] = await Promise.all([
+      db
+        .from('configuracoes_bar')
+        .select(COLUNAS_EMITFY_PUBLICAS)
+        .eq('id', 'principal')
+        .maybeSingle(),
+      db.rpc('gerente_obter_emitfy_segredos'),
+    ])
 
-    if (error) throw error
+    if (configRes.error) throw configRes.error
+    if (mascarasRes.error) throw mascarasRes.error
 
-    // Os segredos chegam ao navegador só para gerar a máscara; a tela nunca os exibe inteiros.
+    const data = configRes.data
+    const mascaras = (mascarasRes.data ?? {}) as Record<string, string | null>
+
     return {
       ambiente: data?.emitfy_ambiente === 'producao' ? 'producao' : 'sandbox',
-      sandboxApiKeyMascara: mascararSegredo(data?.emitfy_sandbox_api_key),
-      sandboxApiSecretMascara: mascararSegredo(data?.emitfy_sandbox_api_secret),
+      sandboxApiKeyMascara: mascaras.sandbox_api_key ?? null,
+      sandboxApiSecretMascara: mascaras.sandbox_api_secret ?? null,
       sandboxCompanyId: data?.emitfy_sandbox_company_id ?? '',
-      prodApiKeyMascara: mascararSegredo(data?.emitfy_prod_api_key),
-      prodApiSecretMascara: mascararSegredo(data?.emitfy_prod_api_secret),
+      prodApiKeyMascara: mascaras.prod_api_key ?? null,
+      prodApiSecretMascara: mascaras.prod_api_secret ?? null,
       prodCompanyId: data?.emitfy_prod_company_id ?? '',
       lc116: data?.emitfy_lc116 ?? '',
       nbs: data?.emitfy_nbs ?? '',
@@ -91,6 +89,7 @@ export const EmitfyConfigService = {
   },
 
   async saveEmitfyConfig(input: EmitfyConfigInput): Promise<void> {
+    // Campos não secretos: gravação direta em configuracoes_bar (RLS: Gerente do tenant).
     const payload: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
       emitfy_ambiente: input.ambiente,
@@ -102,18 +101,6 @@ export const EmitfyConfigService = {
       emitfy_aliquota_iss: input.aliquotaIss,
     }
 
-    // Segredo em branco não sobrescreve o valor já salvo.
-    const segredos: [string, string][] = [
-      ['emitfy_sandbox_api_key', input.sandboxApiKey],
-      ['emitfy_sandbox_api_secret', input.sandboxApiSecret],
-      ['emitfy_prod_api_key', input.prodApiKey],
-      ['emitfy_prod_api_secret', input.prodApiSecret],
-    ]
-    for (const [coluna, valor] of segredos) {
-      const t = valor.trim()
-      if (t) payload[coluna] = t
-    }
-
     const { error } = await db
       .from('configuracoes_bar')
       .upsert({ id: 'principal', ...payload })
@@ -121,5 +108,15 @@ export const EmitfyConfigService = {
       .single()
 
     if (error) throw error
+
+    // Segredos: só pela RPC de Gerente. Campo em branco preserva o valor já salvo.
+    const { error: rpcError } = await db.rpc('gerente_salvar_emitfy_segredos', {
+      p_sandbox_api_key: input.sandboxApiKey.trim() || null,
+      p_sandbox_api_secret: input.sandboxApiSecret.trim() || null,
+      p_prod_api_key: input.prodApiKey.trim() || null,
+      p_prod_api_secret: input.prodApiSecret.trim() || null,
+    })
+
+    if (rpcError) throw rpcError
   },
 }

@@ -1479,10 +1479,14 @@ export const BarService = {
       payload.pix_beneficiario_nome = settings.pixBeneficiarioNome
     if (settings.pixCidade !== undefined) payload.pix_cidade = settings.pixCidade
 
+    // Colunas explícitas: o select("*") incluiria os segredos Emitfy, que o papel
+    // authenticated não pode ler (ver migração 20270102100000).
     const { data, error } = await db
       .from('configuracoes_bar')
       .upsert({ id: 'principal', ...payload })
-      .select()
+      .select(
+        'id, taxa_servico_padrao, taxa_entrega_delivery, razao_social, nome_fantasia, cnpj, inscricao_estadual, endereco_completo, telefone, impressora_fiscal_nome, impressora_fiscal_ativa, impressora_cozinha_nome, impressora_cozinha_ativa, pix_chave, pix_beneficiario_nome, pix_cidade, updated_at',
+      )
       .single()
 
     if (error || !data) {
