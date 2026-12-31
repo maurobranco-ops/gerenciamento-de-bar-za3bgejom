@@ -29,6 +29,7 @@ import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'
 import { Switch } from '../components/ui/switch'
 import { Badge } from '../components/ui/badge'
+import { EmitfyConfigSection } from '../components/EmitfyConfigSection'
 
 export default function Configuracoes() {
   const { settings, updateSettings, checkRoleAccess } = useBar()
@@ -728,6 +729,9 @@ export default function Configuracoes() {
           </div>
         </div>
       </form>
+
+      {/* Bloco 5: Emitfy (NFC-e) — seção própria, fora do form principal */}
+      <EmitfyConfigSection />
     </div>
   )
 }

@@ -1379,9 +1379,13 @@ export const BarService = {
       return DEFAULT_BAR_SETTINGS
     }
 
+    // Colunas explícitas: os segredos Emitfy (emitfy_*) não são lidos por esta busca,
+    // e o papel anon não tem SELECT nessas colunas (ver migração de configuracoes_bar Emitfy).
     const { data, error } = await db
       .from('configuracoes_bar')
-      .select('*')
+      .select(
+        'id, taxa_servico_padrao, taxa_entrega_delivery, razao_social, nome_fantasia, cnpj, inscricao_estadual, endereco_completo, telefone, impressora_fiscal_nome, impressora_fiscal_ativa, impressora_cozinha_nome, impressora_cozinha_ativa, pix_chave, pix_beneficiario_nome, pix_cidade, updated_at',
+      )
       .eq('id', 'principal')
       .maybeSingle()
 
