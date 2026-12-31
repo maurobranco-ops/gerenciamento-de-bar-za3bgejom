@@ -6,7 +6,7 @@ import {
   EmitfyConfigService,
   EmitfyAmbiente,
   EmitfyConfigView,
-  parseAliquotaIss,
+  EmitfyRegimeTributario,
 } from '../services/emitfyConfigService'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -21,10 +21,10 @@ const VAZIO: EmitfyConfigView = {
   prodApiKeyMascara: null,
   prodApiSecretMascara: null,
   prodCompanyId: '',
-  lc116: '',
-  nbs: '',
-  codigoMunicipioServico: '',
-  aliquotaIss: null,
+  regimeTributario: 'simples',
+  cfopPadrao: '5102',
+  csosnPadrao: '102',
+  cstPadrao: '00',
 }
 
 /** Seção "Emitfy (NFC-e)" da tela Configurações do Gerente (gravada em configuracoes_bar). */
@@ -40,10 +40,10 @@ export function EmitfyConfigSection() {
   const [prodApiSecret, setProdApiSecret] = useState('')
   const [sandboxCompanyId, setSandboxCompanyId] = useState('')
   const [prodCompanyId, setProdCompanyId] = useState('')
-  const [lc116, setLc116] = useState('')
-  const [nbs, setNbs] = useState('')
-  const [codigoMunicipio, setCodigoMunicipio] = useState('')
-  const [aliquotaTexto, setAliquotaTexto] = useState('')
+  const [regime, setRegime] = useState<EmitfyRegimeTributario>('simples')
+  const [cfop, setCfop] = useState('5102')
+  const [csosn, setCsosn] = useState('102')
+  const [cst, setCst] = useState('00')
   const [erros, setErros] = useState<Record<string, string>>({})
   const [carregando, setCarregando] = useState(true)
   const [salvando, setSalvando] = useState(false)
@@ -54,10 +54,11 @@ export function EmitfyConfigSection() {
     setAmbiente(v.ambiente)
     setSandboxCompanyId(v.sandboxCompanyId)
     setProdCompanyId(v.prodCompanyId)
-    setLc116(v.lc116)
-    setNbs(v.nbs)
-    setCodigoMunicipio(v.codigoMunicipioServico)
-    setAliquotaTexto(v.aliquotaIss === null ? '' : String(v.aliquotaIss).replace('.', ','))
+    setRegime(v.regimeTributario)
+    setCfop(v.cfopPadrao)
+    // Sem valor salvo ainda: sugere o default do regime atual.
+    setCsosn(v.csosnPadrao || '102')
+    setCst(v.cstPadrao || '00')
   }
 
   useEffect(() => {
@@ -88,14 +89,15 @@ export function EmitfyConfigSection() {
     if (!checkRoleAccess(['Gerente'], 'alterar a configuração Emitfy')) return
 
     const novosErros: Record<string, string> = {}
-    if (lc116.trim() && !/^\d{6}$/.test(lc116.trim())) {
-      novosErros.lc116 = 'O item LC 116 deve ter exatamente 6 dígitos.'
+    if (cfop.trim() && !/^\d{5}$/.test(cfop.trim())) {
+      novosErros.cfop = 'O CFOP deve ter exatamente 5 dígitos.'
     }
-    if (nbs.trim() && !/^\d{9}$/.test(nbs.trim())) {
-      novosErros.nbs = 'O código NBS deve ter exatamente 9 dígitos.'
+    if (regime === 'simples' && csosn.trim() && !/^\d{2,3}$/.test(csosn.trim())) {
+      novosErros.csosn = 'O CSOSN deve ter 2 ou 3 dígitos (ex.: 102).'
     }
-    const aliquota = parseAliquotaIss(aliquotaTexto)
-    if (aliquota.erro) novosErros.aliquota = aliquota.erro
+    if (regime === 'normal' && cst.trim() && !/^\d{2}$/.test(cst.trim())) {
+      novosErros.cst = 'O CST deve ter exatamente 2 dígitos (ex.: 00).'
+    }
     setErros(novosErros)
     if (Object.keys(novosErros).length > 0) return
 
@@ -110,10 +112,10 @@ export function EmitfyConfigSection() {
         prodApiSecret,
         sandboxCompanyId,
         prodCompanyId,
-        lc116,
-        nbs,
-        codigoMunicipioServico: codigoMunicipio,
-        aliquotaIss: aliquota.valor,
+        regimeTributario: regime,
+        cfopPadrao: cfop,
+        csosnPadrao: csosn,
+        cstPadrao: cst,
       })
       setSandboxApiKey('')
       setSandboxApiSecret('')
@@ -281,62 +283,76 @@ export function EmitfyConfigSection() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              {campoTexto('emitfy-lc116', 'Item LC 116 (6 dígitos)', lc116, setLc116, {
-                inputMode: 'numeric',
-                maxLength: 6,
-                placeholder: '000000',
-                'aria-invalid': !!erros.lc116,
-                'aria-describedby': erros.lc116 ? 'emitfy-lc116-erro' : undefined,
-              })}
-              {erros.lc116 && (
-                <p id="emitfy-lc116-erro" className="text-[11px] text-red-400">
-                  {erros.lc116}
-                </p>
-              )}
+              <Label htmlFor="emitfy-regime" className="text-xs text-stone-300 font-semibold">
+                Regime tributário
+              </Label>
+              <select
+                id="emitfy-regime"
+                value={regime}
+                onChange={(e) => setRegime(e.target.value as EmitfyRegimeTributario)}
+                className="flex h-10 w-full rounded-md border border-[#44403C] bg-[#1C1917] px-3 text-xs text-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <option value="simples">Simples Nacional</option>
+                <option value="normal">Regime Normal</option>
+              </select>
+              <p className="text-[11px] text-stone-400">
+                Define se a nota usa CSOSN (Simples Nacional) ou CST (Regime Normal).
+              </p>
             </div>
 
             <div className="space-y-1.5">
-              {campoTexto('emitfy-nbs', 'NBS (9 dígitos)', nbs, setNbs, {
+              {campoTexto('emitfy-cfop', 'CFOP padrão (5 dígitos)', cfop, setCfop, {
                 inputMode: 'numeric',
-                maxLength: 9,
-                placeholder: '000000000',
-                'aria-invalid': !!erros.nbs,
-                'aria-describedby': erros.nbs ? 'emitfy-nbs-erro' : undefined,
+                maxLength: 5,
+                placeholder: '5102',
+                'aria-invalid': !!erros.cfop,
+                'aria-describedby': erros.cfop ? 'emitfy-cfop-erro' : undefined,
               })}
-              {erros.nbs && (
-                <p id="emitfy-nbs-erro" className="text-[11px] text-red-400">
-                  {erros.nbs}
+              <p className="text-[11px] text-stone-400">Sugestão: 5102 (venda de mercadoria).</p>
+              {erros.cfop && (
+                <p id="emitfy-cfop-erro" className="text-[11px] text-red-400">
+                  {erros.cfop}
                 </p>
               )}
             </div>
 
-            {campoTexto(
-              'emitfy-codigo-municipio',
-              'Código municipal de serviço',
-              codigoMunicipio,
-              setCodigoMunicipio,
+            {regime === 'simples' ? (
+              <div className="space-y-1.5">
+                {campoTexto('emitfy-csosn', 'CSOSN padrão de ICMS', csosn, setCsosn, {
+                  inputMode: 'numeric',
+                  maxLength: 3,
+                  placeholder: '102',
+                  'aria-invalid': !!erros.csosn,
+                  'aria-describedby': erros.csosn ? 'emitfy-csosn-erro' : undefined,
+                })}
+                <p className="text-[11px] text-stone-400">
+                  Simples Nacional — sugestão: 102 (sem cobrança de ICMS).
+                </p>
+                {erros.csosn && (
+                  <p id="emitfy-csosn-erro" className="text-[11px] text-red-400">
+                    {erros.csosn}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {campoTexto('emitfy-cst', 'CST padrão de ICMS', cst, setCst, {
+                  inputMode: 'numeric',
+                  maxLength: 2,
+                  placeholder: '00',
+                  'aria-invalid': !!erros.cst,
+                  'aria-describedby': erros.cst ? 'emitfy-cst-erro' : undefined,
+                })}
+                <p className="text-[11px] text-stone-400">
+                  Regime Normal — sugestão: 00 (tributada integralmente).
+                </p>
+                {erros.cst && (
+                  <p id="emitfy-cst-erro" className="text-[11px] text-red-400">
+                    {erros.cst}
+                  </p>
+                )}
+              </div>
             )}
-
-            <div className="space-y-1.5">
-              {campoTexto(
-                'emitfy-aliquota-iss',
-                'Alíquota ISS (%)',
-                aliquotaTexto,
-                setAliquotaTexto,
-                {
-                  inputMode: 'decimal',
-                  placeholder: 'Ex.: 2,50',
-                  'aria-invalid': !!erros.aliquota,
-                  'aria-describedby': erros.aliquota ? 'emitfy-aliquota-erro' : undefined,
-                },
-              )}
-              <p className="text-[11px] text-stone-400">Aceita vírgula; é salva com ponto.</p>
-              {erros.aliquota && (
-                <p id="emitfy-aliquota-erro" className="text-[11px] text-red-400">
-                  {erros.aliquota}
-                </p>
-              )}
-            </div>
           </div>
 
           <div className="flex items-center justify-end gap-3">

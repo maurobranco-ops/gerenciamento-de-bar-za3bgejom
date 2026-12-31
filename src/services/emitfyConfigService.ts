@@ -1,12 +1,15 @@
 import { supabase } from '@/lib/supabase/client'
 
 // Configuração Emitfy (NFC-e) gravada em configuracoes_bar (1 linha por tenant).
+// NFC-e é documento de MERCADORIA: usa regime tributário, CFOP e CSOSN/CST de ICMS.
+// Campos de serviço (LC 116, NBS, código municipal, alíquota ISS) não se aplicam.
 // Os segredos (api key/secret) NÃO são legíveis pelo navegador: o papel authenticated
 // não tem SELECT nessas colunas. O Gerente vê só a máscara (RPC gerente_obter_emitfy_segredos)
 // e grava via RPC gerente_salvar_emitfy_segredos.
 const db = supabase as any
 
 export type EmitfyAmbiente = 'sandbox' | 'producao'
+export type EmitfyRegimeTributario = 'simples' | 'normal'
 
 export interface EmitfyConfigView {
   ambiente: EmitfyAmbiente
@@ -16,10 +19,10 @@ export interface EmitfyConfigView {
   prodApiKeyMascara: string | null
   prodApiSecretMascara: string | null
   prodCompanyId: string
-  lc116: string
-  nbs: string
-  codigoMunicipioServico: string
-  aliquotaIss: number | null
+  regimeTributario: EmitfyRegimeTributario
+  cfopPadrao: string
+  csosnPadrao: string
+  cstPadrao: string
 }
 
 export interface EmitfyConfigInput {
@@ -31,27 +34,15 @@ export interface EmitfyConfigInput {
   prodApiSecret: string
   sandboxCompanyId: string
   prodCompanyId: string
-  lc116: string
-  nbs: string
-  codigoMunicipioServico: string
-  aliquotaIss: number | null
-}
-
-/** Aceita vírgula ou ponto; devolve número com ponto (até 2 casas, 0–100). */
-export function parseAliquotaIss(raw: string): { valor: number | null; erro: string | null } {
-  const texto = raw.trim().replace(',', '.')
-  if (!texto) return { valor: null, erro: null }
-  if (!/^\d{1,3}(\.\d{1,2})?$/.test(texto)) {
-    return { valor: null, erro: 'Use um número com até 2 casas decimais (ex.: 2,50).' }
-  }
-  const n = Number(texto)
-  if (n > 100) return { valor: null, erro: 'A alíquota deve ser de no máximo 100%.' }
-  return { valor: n, erro: null }
+  regimeTributario: EmitfyRegimeTributario
+  cfopPadrao: string
+  csosnPadrao: string
+  cstPadrao: string
 }
 
 // Colunas não secretas. Os segredos emitfy_*_api_key/_api_secret ficam de fora de propósito.
 const COLUNAS_EMITFY_PUBLICAS =
-  'emitfy_ambiente, emitfy_sandbox_company_id, emitfy_prod_company_id, emitfy_lc116, emitfy_nbs, emitfy_codigo_municipio_servico, emitfy_aliquota_iss'
+  'emitfy_ambiente, emitfy_sandbox_company_id, emitfy_prod_company_id, emitfy_regime_tributario, emitfy_cfop_padrao, emitfy_csosn_padrao, emitfy_cst_padrao'
 
 export const EmitfyConfigService = {
   async fetchEmitfyConfig(): Promise<EmitfyConfigView> {
@@ -78,13 +69,10 @@ export const EmitfyConfigService = {
       prodApiKeyMascara: mascaras.prod_api_key ?? null,
       prodApiSecretMascara: mascaras.prod_api_secret ?? null,
       prodCompanyId: data?.emitfy_prod_company_id ?? '',
-      lc116: data?.emitfy_lc116 ?? '',
-      nbs: data?.emitfy_nbs ?? '',
-      codigoMunicipioServico: data?.emitfy_codigo_municipio_servico ?? '',
-      aliquotaIss:
-        data?.emitfy_aliquota_iss === null || data?.emitfy_aliquota_iss === undefined
-          ? null
-          : Number(data.emitfy_aliquota_iss),
+      regimeTributario: data?.emitfy_regime_tributario === 'normal' ? 'normal' : 'simples',
+      cfopPadrao: data?.emitfy_cfop_padrao ?? '5102',
+      csosnPadrao: data?.emitfy_csosn_padrao ?? '',
+      cstPadrao: data?.emitfy_cst_padrao ?? '',
     }
   },
 
@@ -95,10 +83,13 @@ export const EmitfyConfigService = {
       emitfy_ambiente: input.ambiente,
       emitfy_sandbox_company_id: input.sandboxCompanyId.trim() || null,
       emitfy_prod_company_id: input.prodCompanyId.trim() || null,
-      emitfy_lc116: input.lc116.trim() || null,
-      emitfy_nbs: input.nbs.trim() || null,
-      emitfy_codigo_municipio_servico: input.codigoMunicipioServico.trim() || null,
-      emitfy_aliquota_iss: input.aliquotaIss,
+      emitfy_regime_tributario: input.regimeTributario,
+      emitfy_cfop_padrao: input.cfopPadrao.trim() || '5102',
+      // Grava no CSOSN ou no CST conforme o regime; o outro fica nulo.
+      emitfy_csosn_padrao:
+        input.regimeTributario === 'simples' ? input.csosnPadrao.trim() || '102' : null,
+      emitfy_cst_padrao:
+        input.regimeTributario === 'normal' ? input.cstPadrao.trim() || '00' : null,
     }
 
     const { error } = await db

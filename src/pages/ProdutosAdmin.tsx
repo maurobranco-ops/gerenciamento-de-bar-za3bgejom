@@ -68,6 +68,7 @@ export default function ProdutosAdmin() {
   const [formEstoque, setFormEstoque] = useState('0')
   const [formEstoqueMinimo, setFormEstoqueMinimo] = useState('5')
   const [formAreaPreparo, setFormAreaPreparo] = useState<AreaPreparo>('bar')
+  const [formNcm, setFormNcm] = useState('')
   const [formAtivo, setFormAtivo] = useState(true)
   const [formImageUrl, setFormImageUrl] = useState<string>('')
   const [selectedFileToUpload, setSelectedFileToUpload] = useState<Blob | null>(null)
@@ -87,6 +88,7 @@ export default function ProdutosAdmin() {
     setFormEstoque('20')
     setFormEstoqueMinimo('5')
     setFormAreaPreparo('bar')
+    setFormNcm('')
     setFormAtivo(true)
     setFormImageUrl('')
     setSelectedFileToUpload(null)
@@ -112,6 +114,7 @@ export default function ProdutosAdmin() {
           : 'cozinha'),
     )
     setFormAtivo(prod.ativo !== false)
+    setFormNcm(prod.ncm || '')
     setFormImageUrl(prod.imageUrl || '')
     setSelectedFileToUpload(null)
     setImagePreviewUrl(prod.imageUrl || '')
@@ -166,6 +169,16 @@ export default function ProdutosAdmin() {
     e.preventDefault()
     if (!formNome.trim()) return
 
+    const ncmLimpo = formNcm.replace(/\D/g, '')
+    if (ncmLimpo && ncmLimpo.length !== 8) {
+      toast({
+        variant: 'destructive',
+        title: 'NCM inválido',
+        description: 'O NCM deve ter exatamente 8 dígitos (ou ficar em branco).',
+      })
+      return
+    }
+
     setIsSubmitting(true)
     try {
       const targetId = editingProduct?.id || `prod-${Date.now()}`
@@ -210,6 +223,7 @@ export default function ProdutosAdmin() {
         area_preparo: formAreaPreparo,
         ativo: formAtivo,
         image_url: finalImageUrl || undefined,
+        ncm: ncmLimpo || null,
       }
 
       let success = false
@@ -836,6 +850,27 @@ export default function ProdutosAdmin() {
                 placeholder="Ex: Cerveja artesanal estilo IPA, 500ml, lúpulo cítrico e amargor marcante."
                 className="w-full bg-[#1C1917] border border-[#44403C] rounded-lg p-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500"
               />
+            </div>
+
+            {/* NCM (opcional, 8 dígitos) */}
+            <div>
+              <Label htmlFor="produto-ncm" className="text-stone-300 font-semibold mb-1 block">
+                NCM (Opcional)
+              </Label>
+              <Input
+                id="produto-ncm"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={8}
+                value={formNcm}
+                onChange={(e) => setFormNcm(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                placeholder="Ex: 21069090"
+                className="bg-[#1C1917] border-[#44403C] text-stone-100 text-xs h-9 font-mono"
+              />
+              <p className="text-[11px] text-stone-400 mt-1">
+                Código NCM da mercadoria (8 dígitos), usado na emissão da NFC-e. Deixe em branco se
+                não souber.
+              </p>
             </div>
 
             {/* Toggle Ativo */}

@@ -54,6 +54,8 @@ export interface SaveProductPayload {
   area_preparo: AreaPreparo
   ativo?: boolean
   image_url?: string
+  /** NCM (8 dígitos) para NFC-e — opcional. */
+  ncm?: string | null
 }
 
 export const BarService = {
@@ -224,6 +226,7 @@ export const BarService = {
       areaPreparo: (p.area_preparo as AreaPreparo) || 'bar',
       ativo: p.ativo !== false,
       imageUrl: p.image_url || undefined,
+      ncm: p.ncm || undefined,
     }))
   },
 
@@ -244,6 +247,7 @@ export const BarService = {
         area_preparo: payload.area_preparo || 'bar',
         ativo: payload.ativo !== false,
         image_url: payload.image_url || null,
+        ncm: payload.ncm?.trim() || null,
         created_at: nowIso,
         updated_at: nowIso,
       })
@@ -285,6 +289,7 @@ export const BarService = {
     if (payload.area_preparo !== undefined) updateData.area_preparo = payload.area_preparo
     if (payload.ativo !== undefined) updateData.ativo = payload.ativo
     if (payload.image_url !== undefined) updateData.image_url = payload.image_url
+    if (payload.ncm !== undefined) updateData.ncm = payload.ncm?.trim() || null
 
     const { data, error } = await db
       .from('produtos')
@@ -310,6 +315,7 @@ export const BarService = {
       areaPreparo: data.area_preparo as AreaPreparo,
       ativo: data.ativo,
       imageUrl: data.image_url || undefined,
+      ncm: data.ncm || undefined,
     }
   },
 

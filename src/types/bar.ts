@@ -28,6 +28,8 @@ export interface MenuItem {
   areaPreparo?: AreaPreparo
   ativo?: boolean
   imageUrl?: string
+  /** NCM (8 dígitos) para NFC-e — opcional. */
+  ncm?: string
 }
 
 export interface FilaCozinhaItem {
