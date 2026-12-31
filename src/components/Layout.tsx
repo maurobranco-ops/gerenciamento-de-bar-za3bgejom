@@ -22,7 +22,6 @@ import {
   PackagePlus,
   Settings,
   Presentation,
-  FileCode2,
   Tv,
   ShieldCheck,
 } from 'lucide-react'
@@ -122,12 +121,7 @@ const NAV_ITEMS: NavItem[] = [
     icon: ReceiptText,
     roles: ['Gerente'],
   },
-  {
-    title: 'Plano NFC-e (Provedor)',
-    path: '/plano-nfce',
-    icon: FileCode2,
-    roles: ['Gerente', 'Caixa'],
-  },
+
   {
     title: 'Usuários & Equipe',
     path: '/usuarios',
