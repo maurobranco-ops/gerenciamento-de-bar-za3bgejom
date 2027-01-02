@@ -33,17 +33,11 @@ import { Switch } from '../components/ui/switch'
 import { Label } from '../components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog'
 import { SaveProductPayload, CSOSN_DEFAULT, CFOP_DEFAULT, CFOP_ST } from '../services/barService'
+import { CategoriaService, CATEGORIAS_FALLBACK } from '../services/categoriaService'
 import { compressImage, uploadProductImage, deleteProductImageByUrl } from '../lib/imageCompression'
 import { useToast } from '../hooks/use-toast'
-
-const CATEGORIES: ProductCategory[] = [
-  'Cervejas',
-  'Petiscos',
-  'Destilados',
-  'Refrigerantes',
-  'Porções',
-  'Drinks',
-]
+import { DialogGerenciarCategorias } from '../components/DialogGerenciarCategorias'
+import { FolderPlus } from 'lucide-react'
 
 const UNITS: StockUnit[] = ['un', 'kg', 'L', 'g', 'ml']
 
@@ -51,8 +45,21 @@ export default function ProdutosAdmin() {
   const { allProducts, createProduct, updateProduct, toggleProductStatus, role } = useBar()
   const { toast } = useToast()
 
+  // Categorias dinâmicas do estabelecimento (banco), com fallback estático
+  // enquanto o banco não responde.
+  const [categorias, setCategorias] = useState<string[]>(CATEGORIAS_FALLBACK)
+  const [dialogCategoriasOpen, setDialogCategoriasOpen] = useState(false)
+
+  const recarregarCategorias = useCallback(async () => {
+    setCategorias(await CategoriaService.listarNomesAtivas())
+  }, [])
+
+  useEffect(() => {
+    recarregarCategorias()
+  }, [recarregarCategorias])
+
   const [searchQuery, setSearchQuery] = useState('')
-  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'Todos'>('Todos')
+  const [selectedCategory, setSelectedCategory] = useState<string>('Todos')
   const [filterStatus, setFilterStatus] = useState<'todos' | 'ativos' | 'inativos'>('todos')
 
   // Estado do Modal de Edição / Criação
