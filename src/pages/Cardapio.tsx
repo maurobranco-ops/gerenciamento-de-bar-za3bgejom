@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState, useEffect } from 'react'
 import {
   Beer,
   Utensils,
@@ -13,7 +13,8 @@ import {
   ChefHat,
 } from 'lucide-react'
 import { useBar } from '../context/BarContext'
-import { MenuItem, ProductCategory } from '../types/bar'
+import { MenuItem } from '../types/bar'
+import { Categoria, CategoriaService, ordenarPorCategoria } from '../services/categoriaService'
 import { Link } from 'react-router-dom'
 import { Button } from '../components/ui/button'
 import { Badge } from '../components/ui/badge'
@@ -22,35 +23,63 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/
 import { Settings } from 'lucide-react'
 import { useToast } from '../hooks/use-toast'
 
-const CATEGORIES: ProductCategory[] = [
-  'Cervejas',
-  'Petiscos',
-  'Destilados',
-  'Refrigerantes',
-  'Porções',
-  'Drinks',
-]
-
 export default function Cardapio() {
   const { menuItems, comandas, addItemToComanda, role } = useBar()
   const { toast } = useToast()
 
-  const [selectedCategory, setSelectedCategory] = useState<ProductCategory | 'Todos'>('Todos')
+  // Categorias dinâmicas do estabelecimento (tabela categorias: ordem + nome).
+  // Sem cadastro (lista vazia) ou falha do banco, o agrupamento cai no
+  // fallback textual da categoria dos produtos.
+  const [categoriasBanco, setCategoriasBanco] = useState<Categoria[]>([])
+
+  useEffect(() => {
+    let ativo = true
+    CategoriaService.listar()
+      .then((cats) => {
+        if (!ativo) return
+        const ativas = cats.filter((c) => c.ativa)
+        if (ativas.length > 0) setCategoriasBanco(ativas)
+      })
+      .catch(() => {})
+    return () => {
+      ativo = false
+    }
+  }, [])
+
+  const [selectedCategory, setSelectedCategory] = useState<string>('Todos')
   const [searchQuery, setSearchQuery] = useState('')
   const [detailProduct, setDetailProduct] = useState<MenuItem | null>(null)
   const [selectedTableForAdd, setSelectedTableForAdd] = useState<number>(1)
   const [itemQuantityToAdd, setItemQuantityToAdd] = useState<number>(1)
 
-  // Filter products
-  const filteredProducts = menuItems.filter((p) => {
-    const matchesCategory = selectedCategory === 'Todos' || p.category === selectedCategory
-    const matchesSearch =
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.description.toLowerCase().includes(searchQuery.toLowerCase())
-    return matchesCategory && matchesSearch
-  })
+  // Produtos na ordem do cardápio: posição da categoria no banco (ordem, nome).
+  const menuItemsOrdenados = useMemo(
+    () => ordenarPorCategoria(menuItems, categoriasBanco),
+    [menuItems, categoriasBanco],
+  )
 
-  const getCategoryIcon = (category: ProductCategory) => {
+  // Categorias visíveis: as ativas do banco que têm produtos (categoriAS sem
+  // produtos não aparecem); fallback: as textuais únicas dos produtos.
+  const categoriasVisiveis = useMemo(() => {
+    const nomes =
+      categoriasBanco.length > 0
+        ? categoriasBanco.map((c) => c.nome)
+        : Array.from(new Set(menuItems.map((p) => p.category)))
+    return nomes.filter((cat) => menuItems.some((m) => m.category === cat))
+  }, [categoriasBanco, menuItems])
+
+  // Filtra produtos por categoria e busca, já na ordem das categorias do banco
+  const filteredProducts = useMemo(() => {
+    return menuItemsOrdenados.filter((p) => {
+      const matchesCategory = selectedCategory === 'Todos' || p.category === selectedCategory
+      const matchesSearch =
+        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        p.description.toLowerCase().includes(searchQuery.toLowerCase())
+      return matchesCategory && matchesSearch
+    })
+  }, [menuItemsOrdenados, selectedCategory, searchQuery])
+
+  const getCategoryIcon = (category: string) => {
     switch (category) {
       case 'Cervejas':
         return <Beer className="w-5 h-5 text-amber-500" />
@@ -64,6 +93,8 @@ export default function Cardapio() {
         return <Wine className="w-5 h-5 text-amber-600" />
       case 'Refrigerantes':
         return <GlassWater className="w-5 h-5 text-blue-500" />
+      default:
+        return <ChefHat className="w-5 h-5 text-stone-400" />
     }
   }
 
@@ -183,12 +214,13 @@ export default function Cardapio() {
         >
           Todos ({menuItems.length})
         </button>
-        {CATEGORIES.map((cat) => {
+        {categoriasVisiveis.map((cat) => {
           const count = menuItems.filter((m) => m.category === cat).length
           const isSelected = selectedCategory === cat
           return (
             <button
               key={cat}
+              type="button"
               onClick={() => setSelectedCategory(cat)}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1.5 ${
                 isSelected
@@ -206,6 +238,7 @@ export default function Cardapio() {
       {/* Products Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
         {filteredProducts.map((prod) => {
+          // ordem vem de menuItemsOrdenados
           const isOutOfStock = prod.stock <= 0
 
           return (

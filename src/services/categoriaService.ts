@@ -18,6 +18,24 @@ export const CATEGORIAS_FALLBACK: string[] = [
   'Sobremesas',
 ]
 
+/**
+ * Ordena produtos pela posição da sua categoria na lista (ordem do banco,
+ * depois nome). Produtos cuja categoria não está na lista vão para o fim,
+ * preservando a ordem relativa entre si.
+ */
+export function ordenarPorCategoria<T extends { category: string }>(
+  produtos: T[],
+  categorias: Pick<Categoria, 'nome'>[],
+): T[] {
+  const indice = new Map(categorias.map((c, i) => [c.nome, i]))
+  if (indice.size === 0) return produtos
+  return [...produtos].sort((a, b) => {
+    const ia = indice.get(a.category) ?? Number.MAX_SAFE_INTEGER
+    const ib = indice.get(b.category) ?? Number.MAX_SAFE_INTEGER
+    return ia - ib
+  })
+}
+
 export interface Categoria {
   id: string
   nome: string

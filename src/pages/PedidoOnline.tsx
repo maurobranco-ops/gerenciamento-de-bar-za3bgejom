@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { useParams, useSearchParams, useNavigate } from 'react-router-dom'
 import {
   Beer,
@@ -27,6 +27,7 @@ import {
   ShieldAlert,
 } from 'lucide-react'
 import { supabase } from '@/lib/supabase/client'
+import { ordenarPorCategoria } from '@/services/categoriaService'
 import {
   definirMesaAnonima,
   limparHeadersAnonimos,
@@ -76,6 +77,13 @@ interface CartItem {
   product: MenuItem
   quantity: number
   observations: string
+}
+
+/** Categoria ativa do tenant, como vem do SELECT anônimo em public.categorias. */
+interface CategoriaBanco {
+  nome: string
+  ordem: number
+  ativa: boolean
 }
 
 export default function PedidoOnline() {
@@ -145,6 +153,9 @@ export default function PedidoOnline() {
   const menusEmVooRef = React.useRef<Set<string>>(new Set())
   const [selectedCategory, setSelectedCategory] = useState<string>('Todas')
   const [searchQuery, setSearchQuery] = useState('')
+  // Categorias ativas do tenant (tabela categorias): definem a ORDEM do cardápio
+  // e a lista de pílulas; vazio ⇒ fallback pela categoria textual do produto.
+  const [categoriasBanco, setCategoriasBanco] = useState<CategoriaBanco[]>([])
 
   // Cart
   const [cart, setCart] = useState<CartItem[]>([])
@@ -798,7 +809,10 @@ export default function PedidoOnline() {
           )
           return
         }
-        const [prodRes, configRes] = await Promise.all([
+        // Categorias na MESMA resolução de contexto anônimo (headers x-tenant/
+        // x-mesa já registrados acima): ordem do cardápio vem do campo ordem,
+        // depois nome. Falha ou vazio ⇒ fallback textual (cód. abaixo).
+        const [prodRes, configRes, catsRes] = await Promise.all([
           (supabase as any)
             .from('produtos')
             .select('*')
@@ -809,7 +823,18 @@ export default function PedidoOnline() {
             .select('taxa_entrega_delivery, nome_fantasia')
             .eq('id', 'principal')
             .maybeSingle(),
+          (supabase as any)
+            .from('categorias')
+            .select('nome, ordem, ativa')
+            .eq('ativa', true)
+            .order('ordem', { ascending: true })
+            .order('nome', { ascending: true }),
         ])
+        if (!catsRes.error && catsRes.data) {
+          setCategoriasBanco(catsRes.data as CategoriaBanco[])
+        } else {
+          setCategoriasBanco([])
+        }
 
         if (configRes.data && configRes.data.taxa_entrega_delivery !== undefined) {
           setDeliveryFee(Number(configRes.data.taxa_entrega_delivery))
@@ -827,19 +852,24 @@ export default function PedidoOnline() {
           return
         }
         if (data) {
-          const mapped: MenuItem[] = data.map((p: any) => ({
-            id: p.id,
-            name: p.nome,
-            category: p.categoria as ProductCategory,
-            price: Number(p.preco),
-            description: p.descricao || '',
-            unit: p.unidade,
-            stock: Number(p.estoque),
-            minStock: Number(p.estoque_minimo),
-            areaPreparo: p.area_preparo,
-            ativo: p.ativo,
-            imageUrl: p.image_url,
-          }))
+          // Ordem do cardápio: posição da categoria (ordem do banco, depois nome);
+          // sem categorias cadastradas, mantém a ordenação textual do SELECT.
+          const mapped: MenuItem[] = ordenarPorCategoria(
+            data.map((p: any) => ({
+              id: p.id,
+              name: p.nome,
+              category: p.categoria as ProductCategory,
+              price: Number(p.preco),
+              description: p.descricao || '',
+              unit: p.unidade,
+              stock: Number(p.estoque),
+              minStock: Number(p.estoque_minimo),
+              areaPreparo: p.area_preparo,
+              ativo: p.ativo,
+              imageUrl: p.image_url,
+            })),
+            categoriasBanco,
+          )
           setProducts(mapped)
           setErroMenu(null)
           // Sucesso: marca o contexto de headers que produziu este cardápio —
@@ -855,9 +885,11 @@ export default function PedidoOnline() {
       }
       // tenantIdMesa entra para o refetch automático disparar quando o tenant
       // resolver DEPOIS da primeira carga (estado muda → efeito abaixo reage).
+      // categoriasBanco nas deps: a 1ª carga ordena pelo fallback textual e o
+      // refetch (disparado quando ela chega) reordena pela ordem do banco.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     },
-    [mesaParam, tenantParam, tenantIdMesa],
+    [mesaParam, tenantParam, tenantIdMesa, categoriasBanco],
   )
 
   useEffect(() => {
@@ -1124,10 +1156,18 @@ export default function PedidoOnline() {
     })
   }
 
-  // Categorias únicas
-  const categories = ['Todas', ...Array.from(new Set(products.map((p) => p.category)))]
+  // Categorias do cardápio: as ativas do tenant (ordem do banco, depois nome)
+  // que TÊM produtos — categoria sem produto não aparece no /pedido. Sem
+  // categorias cadastradas (banco vazio/erro), fallback: as textuais únicas.
+  const categories = useMemo(() => {
+    const nomes =
+      categoriasBanco.length > 0
+        ? categoriasBanco.map((c) => c.nome)
+        : Array.from(new Set(products.map((p) => p.category)))
+    return ['Todas', ...nomes.filter((cat) => products.some((p) => p.category === cat))]
+  }, [categoriasBanco, products])
 
-  // Filtra produtos por busca e categoria
+  // Filtra produtos por busca e categoria (a ordem já vem do fetchMenu)
   const filteredProducts = products.filter((p) => {
     const matchesCategory = selectedCategory === 'Todas' || p.category === selectedCategory
     const matchesSearch =
