@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useCallback, useEffect } from 'react'
 import {
   PackagePlus,
   Edit3,
@@ -25,7 +25,7 @@ import {
   Loader2,
 } from 'lucide-react'
 import { useBar } from '../context/BarContext'
-import { MenuItem, ProductCategory, StockUnit, AreaPreparo } from '../types/bar'
+import { MenuItem, StockUnit, AreaPreparo } from '../types/bar'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Badge } from '../components/ui/badge'
@@ -68,7 +68,7 @@ export default function ProdutosAdmin() {
 
   // Campos do formulário
   const [formNome, setFormNome] = useState('')
-  const [formCategoria, setFormCategoria] = useState<ProductCategory>('Cervejas')
+  const [formCategoria, setFormCategoria] = useState<string>('Cervejas')
   const [formPreco, setFormPreco] = useState('0.00')
   const [formDescricao, setFormDescricao] = useState('')
   const [formUnidade, setFormUnidade] = useState<StockUnit>('un')
@@ -266,6 +266,16 @@ export default function ProdutosAdmin() {
     }
   }
 
+  // Opções do select do formulário: garante que a categoria atual do produto em
+  // edição apareça mesmo que tenha sido renomeada/desativada depois.
+  const opcoesCategoria = useMemo(
+    () =>
+      !formCategoria || categorias.includes(formCategoria)
+        ? categorias
+        : [...categorias, formCategoria],
+    [categorias, formCategoria],
+  )
+
   // Filtragem dos produtos
   const filteredProducts = useMemo(() => {
     return allProducts.filter((p) => {
@@ -293,7 +303,7 @@ export default function ProdutosAdmin() {
     return { total, ativos, inativos, bar, cozinha }
   }, [allProducts])
 
-  const getCategoryIcon = (category: ProductCategory) => {
+  const getCategoryIcon = (category: string) => {
     switch (category) {
       case 'Cervejas':
         return <Beer className="w-4 h-4 text-amber-500" />
@@ -454,7 +464,7 @@ export default function ProdutosAdmin() {
         >
           Todas Categorias
         </button>
-        {CATEGORIES.map((cat) => (
+        {categorias.map((cat) => (
           <button
             key={cat}
             onClick={() => setSelectedCategory(cat)}
@@ -759,7 +769,7 @@ export default function ProdutosAdmin() {
                 <select
                   value={formCategoria}
                   onChange={(e) => {
-                    const newCat = e.target.value as ProductCategory
+                    const newCat = e.target.value
                     setFormCategoria(newCat)
                     // Auto sugere a área de preparo se ainda não alterada manualmente
                     if (['Cervejas', 'Drinks', 'Destilados', 'Refrigerantes'].includes(newCat)) {
@@ -770,12 +780,23 @@ export default function ProdutosAdmin() {
                   }}
                   className="w-full bg-[#1C1917] border border-[#44403C] rounded-lg px-3 py-2 text-xs text-stone-100 focus:outline-none focus:border-amber-500"
                 >
-                  {CATEGORIES.map((cat) => (
+                  {opcoesCategoria.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDialogCategoriasOpen(true)
+                    recarregarCategorias()
+                  }}
+                  className="mt-1.5 text-[11px] text-amber-400 hover:text-amber-300 font-semibold flex items-center gap-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  Gerenciar categorias
+                </button>
               </div>
 
               <div>
@@ -985,6 +1006,15 @@ export default function ProdutosAdmin() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Gerenciar categorias (criar, renomear migrando produtos, desativar, excluir) */}
+      <DialogGerenciarCategorias
+        open={dialogCategoriasOpen}
+        onOpenChange={(open) => {
+          setDialogCategoriasOpen(open)
+          if (!open) recarregarCategorias()
+        }}
+      />
     </div>
   )
 }
